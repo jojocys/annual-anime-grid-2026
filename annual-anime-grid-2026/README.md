@@ -82,6 +82,8 @@ UI 只依赖 `AnimeGridApi`，通过 React Context（`ApiProvider` / `useApi`）
 
 ### API 地址和静态托管
 
+导出的 16 格及旧 9 格图片都带本地生成的二维码，固定指向 `https://nsg.itsmygo.net/?new=1`，不指向分享快照。扫码会建立独立的空白工作副本，并将 URL 中的 `new=1` 替换为该副本 ID；刷新可恢复新表格，原浏览器草稿及服务端草稿不会被覆盖。可用 `node e2e/decode-png.mjs /绝对路径/导出.png` 对实际下载图片解码验收。
+
 本地开发默认把 `/api/annual-anime-grid` 代理到 `http://127.0.0.1:4000`，可用 `VITE_API_PROXY_TARGET` 指向其他端口。静态托管可将 `dist/` 作为站点根目录，并把同源的 `/api/annual-anime-grid` 转发到 NestJS 后端。若前后端采用不同源，在构建时设置 `VITE_API_BASE_URL` 为完整的 API 前缀，并在后端的 `CORS_ORIGINS` 中添加前端源。
 
 Bangumi 搜索使用 API v0 的类型和日期筛选。浏览时直接显示 Bangumi CDN 封面。导出 PNG 时通过后端读取已验证的 Bangumi 封面地址。

@@ -7,6 +7,18 @@ import type { GridPayload } from '../data/api';
  */
 const KEY = 'anime-grid-2026:working-copy:v1';
 
+/** A scanned blank ballot gets its own durable copy; the existing draft is untouched. */
+export function workingCopyKey(): string {
+  const url = new URL(location.href);
+  let scope = url.searchParams.get('new');
+  if (scope === '1') {
+    scope = crypto.randomUUID();
+    url.searchParams.set('new', scope);
+    history.replaceState(history.state, '', url);
+  }
+  return scope && /^[a-f0-9-]{36}$/i.test(scope) ? `${KEY}:${scope}` : KEY;
+}
+
 function normalizeSavedSignature(signature: unknown): string | null {
   if (typeof signature !== 'string') return null;
   try {
@@ -27,9 +39,9 @@ export interface WorkingCopy {
   updatedAt: string;
 }
 
-export function readWorkingCopy(): WorkingCopy | null {
+export function readWorkingCopy(key = KEY): WorkingCopy | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const data = JSON.parse(raw) as Partial<WorkingCopy>;
     if (!data || typeof data !== 'object' || !data.grid) return null;
@@ -45,9 +57,9 @@ export function readWorkingCopy(): WorkingCopy | null {
   }
 }
 
-export function writeWorkingCopy(wc: WorkingCopy): boolean {
+export function writeWorkingCopy(wc: WorkingCopy, key = KEY): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify(wc));
+    localStorage.setItem(key, JSON.stringify(wc));
     return true;
   } catch {
     return false;

@@ -11,13 +11,14 @@ import {
   toPayload,
   type GridAction,
 } from '../domain/grid';
-import { readWorkingCopy, writeWorkingCopy } from '../lib/workingCopy';
+import { readWorkingCopy, workingCopyKey, writeWorkingCopy } from '../lib/workingCopy';
 
 export type AsyncStatus = 'idle' | 'pending' | 'error';
 
 export function useGridEditor() {
   const api = useApi();
-  const initial = useMemo(() => readWorkingCopy(), []);
+  const copyKey = useMemo(() => workingCopyKey(), []);
+  const initial = useMemo(() => readWorkingCopy(copyKey), [copyKey]);
   const [history, dispatch] = useReducer(historyReducer, initial?.grid, (g) => createHistory(g ? sanitizeGrid(g) : undefined));
   const grid = history.present;
 
@@ -36,9 +37,9 @@ export function useGridEditor() {
 
   // 每次变化都写入本地工作副本：输入永不丢失
   useEffect(() => {
-    const ok = writeWorkingCopy({ grid, draftId, savedSignature, savedAt, updatedAt: new Date().toISOString() });
+    const ok = writeWorkingCopy({ grid, draftId, savedSignature, savedAt, updatedAt: new Date().toISOString() }, copyKey);
     setLocalPersistFailed(!ok);
-  }, [grid, draftId, savedSignature, savedAt]);
+  }, [grid, draftId, savedSignature, savedAt, copyKey]);
 
   const edit = useCallback((action: GridAction, coalesceKey?: string) => dispatch({ type: 'edit', action, coalesceKey }), []);
   const undo = useCallback(() => dispatch({ type: 'undo' }), []);

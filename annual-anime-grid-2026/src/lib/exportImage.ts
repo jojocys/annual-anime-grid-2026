@@ -2,6 +2,7 @@ import type { ResolvedSlot } from '../data/api';
 import { GRID_COLUMNS, GRID_TITLE, LEGACY_SLOT_COUNT, SLOT_CATEGORIES } from '../domain/slotCategories';
 import { FORMAT_LABEL, hashString, formatPremiere } from '../domain/text';
 import { placeholderColors } from './palette';
+import { drawSiteQr, SITE_QR_RECT } from './siteQr';
 
 /**
  * 年度动画评选表导出海报（原生 Canvas）。
@@ -216,11 +217,17 @@ function drawHeader(ctx: CanvasRenderingContext2D, nickname: string) {
   const yearW = ctx.measureText('2026').width;
 
   const x = PAD_X + yearW + 34;
-  const maxW = EXPORT_WIDTH - PAD_X - x;
+  const maxW = SITE_QR_RECT.x - 24 - x;
   ctx.fillStyle = INK;
   ctx.font = `800 54px ${FONT}`;
   ctx.fillText(ellipsize(ctx, '年动画', maxW), x, 196);
   ctx.fillText(ellipsize(ctx, '评选表', maxW), x, 262);
+
+  drawSiteQr(ctx);
+  ctx.fillStyle = INK;
+  ctx.font = `600 17px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('扫码制作我的评选表', SITE_QR_RECT.x + SITE_QR_RECT.size / 2, 70);
 
   // 分隔线 + 署名
   ctx.fillStyle = INK;
