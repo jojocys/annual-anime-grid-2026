@@ -18,7 +18,7 @@ export function App() {
           }}
         >
           <span className="brand__text">
-            <b>2026</b> 动画自选九宫格
+            <b>2026</b>年动画评选表
           </span>
         </a>
         {DATA_SOURCE === 'mock' && <span className="badge" title="当前为模拟数据，真实服务接入后自动切换">模拟数据</span>}

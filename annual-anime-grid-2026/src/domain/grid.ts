@@ -4,11 +4,13 @@ import { clampText } from './text';
 export const NICKNAME_MAX = 20;
 export const HISTORY_LIMIT = 100;
 
+const premiereDayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', dateStyle: 'short' });
+
 export type SlotEntry = ResolvedSlot;
 
 export interface GridState {
   nickname: string;
-  /** 恒为 9 项 */
+  /** 按固定类别顺序保存 */
   slots: (SlotEntry | null)[];
 }
 
@@ -25,7 +27,10 @@ export function emptyGrid(): GridState {
 }
 
 export function isEligible(anime: Anime): boolean {
-  return anime.premiereDate.slice(0, 4) === String(TARGET_YEAR);
+  const day = anime.premiereDate;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !day.startsWith(`${TARGET_YEAR}-`)) return false;
+  const parsed = new Date(day);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day && day <= premiereDayFormat.format(new Date());
 }
 
 export function filledCount(state: GridState): number {
@@ -34,10 +39,6 @@ export function filledCount(state: GridState): number {
 
 export function isComplete(state: GridState): boolean {
   return filledCount(state) === SLOT_COUNT;
-}
-
-export function slotIndexOf(state: GridState, animeId: string): number {
-  return state.slots.findIndex((s) => s?.anime.id === animeId);
 }
 
 /** 从 index 之后（循环）寻找下一个空位；没有则返回 -1 */
@@ -57,13 +58,11 @@ function inRange(i: number) {
 export function sanitizeGrid(raw: { nickname?: unknown; slots?: unknown }): GridState {
   const out = emptyGrid();
   out.nickname = typeof raw.nickname === 'string' ? clampText(raw.nickname, NICKNAME_MAX) : '';
-  const seen = new Set<string>();
   if (Array.isArray(raw.slots)) {
     raw.slots.slice(0, SLOT_COUNT).forEach((s, i) => {
       const entry = s as Partial<SlotEntry> | null;
       const a = entry?.anime as Anime | undefined;
-      if (!a || typeof a.id !== 'string' || typeof a.titleZh !== 'string' || seen.has(a.id)) return;
-      seen.add(a.id);
+      if (!a || typeof a.id !== 'string' || typeof a.titleZh !== 'string') return;
       out.slots[i] = {
         anime: {
           id: a.id,
@@ -85,9 +84,7 @@ export function applyAction(state: GridState, action: GridAction): GridState {
     case 'place': {
       const { index, anime } = action;
       if (!inRange(index) || !isEligible(anime)) return state;
-      const existing = slotIndexOf(state, anime.id);
-      if (existing === index) return state;
-      if (existing !== -1) return state; // 同一部作品不能占两个位置
+      if (state.slots[index]?.anime.id === anime.id) return state;
       const slots = state.slots.slice();
       slots[index] = { anime };
       return { ...state, slots };
@@ -110,7 +107,7 @@ export function applyAction(state: GridState, action: GridAction): GridState {
       return nickname === state.nickname ? state : { ...state, nickname };
     }
     case 'clear': {
-      // 清空九个位置，保留昵称。
+      // 清空所有位置，保留昵称。
       if (filledCount(state) === 0) return state;
       return { ...emptyGrid(), nickname: state.nickname };
     }

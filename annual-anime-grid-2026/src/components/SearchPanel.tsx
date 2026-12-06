@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../data/ApiContext';
 import { describeError, isAbortError, type Anime } from '../data/api';
-import { isEligible, slotIndexOf, type GridState } from '../domain/grid';
+import { isEligible } from '../domain/grid';
+import { ANIME_DRAG_TYPE } from '../domain/gridDrag';
 import { FORMAT_LABEL, premiereLabel } from '../domain/text';
 import { Cover } from './Cover';
 
@@ -9,9 +10,8 @@ const PAGE_SIZE = 12;
 const DEBOUNCE_MS = 250;
 
 interface Props {
-  grid: GridState;
-  targetIndex: number;
   onPick: (anime: Anime) => void;
+  onDragAnime: (anime: Anime | null) => void;
   inputRef: RefObject<HTMLInputElement | null>;
 }
 
@@ -20,7 +20,7 @@ type ResultState =
   | { status: 'success'; query: string; items: Anime[]; nextCursor: string | null; total?: number }
   | { status: 'error'; query: string; items: Anime[]; nextCursor: null; error: string; total?: number };
 
-export function SearchPanel({ grid, targetIndex, onPick, inputRef }: Props) {
+export function SearchPanel({ onPick, onDragAnime, inputRef }: Props) {
   const api = useApi();
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
@@ -83,24 +83,12 @@ export function SearchPanel({ grid, targetIndex, onPick, inputRef }: Props) {
     else setReloadToken((n) => n + 1);
   };
 
-  const target = grid.slots[targetIndex];
   const showSkeleton = result.status === 'loading' && result.items.length === 0;
 
   return (
     <section className="search" aria-labelledby="search-title">
       <div className="search__head">
-        <h2 id="search-title" className="search__title">
-          {target ? (
-            <>
-              替换<b>第 {targetIndex + 1} 格</b>
-              <span className="search__target-name">《{target.anime.titleZh}》</span>
-            </>
-          ) : (
-            <>
-              为<b>第 {targetIndex + 1} 格</b>选择作品
-            </>
-          )}
-        </h2>
+        <h2 id="search-title" className="search__title">选择作品</h2>
         <form
           className="search__box"
           role="search"
@@ -117,8 +105,8 @@ export function SearchPanel({ grid, targetIndex, onPick, inputRef }: Props) {
             ref={inputRef}
             type="search"
             className="search__input"
-            placeholder="搜索中文名或原名，如：星屑、郵便局"
-            aria-label="搜索 2026 年动画（中文名或原名）"
+            placeholder="搜索中文名、原名或别名"
+            aria-label="搜索 2026 年动画（中文名、原名或别名）"
             value={input}
             maxLength={60}
             onChange={(e) => setInput(e.target.value)}
@@ -151,7 +139,7 @@ export function SearchPanel({ grid, targetIndex, onPick, inputRef }: Props) {
               ? '搜索中…'
               : result.query
                 ? `「${result.query}」共 ${result.total ?? result.items.length} 个结果`
-                : `2026 年首播 / 上映作品 · 共 ${result.total ?? result.items.length} 部`}
+                : `2026 年已播出 / 上映作品 · 共 ${result.total ?? result.items.length} 部`}
         </p>
       </div>
 
@@ -189,7 +177,7 @@ export function SearchPanel({ grid, targetIndex, onPick, inputRef }: Props) {
             <ul className="notice__tips">
               <li>试试只输入片名中的几个字</li>
               <li>换用原名、罗马音或英文名搜索</li>
-              <li>候选仅包含 2026 年首次播出 / 上映的作品</li>
+              <li>候选仅包含 2026 年已首播或上映的作品</li>
             </ul>
             <button
               type="button"
@@ -206,27 +194,33 @@ export function SearchPanel({ grid, targetIndex, onPick, inputRef }: Props) {
 
         {!showSkeleton && result.status !== 'error' && result.items.length > 0 && (
           <ul className="results" data-testid="search-results">
-            {result.items.map((anime) => {
-              const at = slotIndexOf(grid, anime.id);
-              const taken = at !== -1;
-              const action = taken ? `已在第 ${at + 1} 格` : target ? `替换第 ${targetIndex + 1} 格` : `放入第 ${targetIndex + 1} 格`;
-              return (
-                <li key={anime.id}>
-                  <button type="button" className={`result${taken ? ' result--taken' : ''}`} disabled={taken} onClick={() => onPick(anime)} aria-label={`${anime.titleZh}（${anime.titleOriginal}），${premiereLabel(anime.premiereDate)}，${action}`}>
-                    <Cover anime={anime} variant="thumb" />
-                    <span className="result__text">
-                      <span className="result__zh">{anime.titleZh}</span>
-                      {anime.titleOriginal !== anime.titleZh && <span className="result__orig">{anime.titleOriginal}</span>}
-                      <span className="result__meta">
-                        <time dateTime={anime.premiereDate}>{premiereLabel(anime.premiereDate)}</time>
-                        <span className="tag">{FORMAT_LABEL[anime.format] ?? anime.format}</span>
-                      </span>
+            {result.items.map((anime) => (
+              <li key={anime.id}>
+                <button
+                  type="button"
+                  className="result"
+                  draggable
+                  onClick={() => onPick(anime)}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData(ANIME_DRAG_TYPE, anime.id);
+                    e.dataTransfer.effectAllowed = 'copy';
+                    onDragAnime(anime);
+                  }}
+                  onDragEnd={() => onDragAnime(null)}
+                  aria-label={`${anime.titleZh}（${anime.titleOriginal}），${premiereLabel(anime.premiereDate)}`}
+                >
+                  <Cover anime={anime} variant="thumb" />
+                  <span className="result__text">
+                    <span className="result__zh">{anime.titleZh}</span>
+                    {anime.titleOriginal !== anime.titleZh && <span className="result__orig">{anime.titleOriginal}</span>}
+                    <span className="result__meta">
+                      <time dateTime={anime.premiereDate}>{premiereLabel(anime.premiereDate)}</time>
+                      <span className="tag">{FORMAT_LABEL[anime.format] ?? anime.format}</span>
                     </span>
-                    <span className="result__action">{action}</span>
-                  </button>
-                </li>
-              );
-            })}
+                  </span>
+                </button>
+              </li>
+            ))}
           </ul>
         )}
 

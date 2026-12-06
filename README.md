@@ -1,6 +1,6 @@
-# 2026 动画自选九宫格
+# 2026年动画评选表
 
-从 2026 年动画目录中选九部作品，保存草稿，导出 1620×2880 PNG，或生成只读分享链接。作品目录从 Bangumi 同步，并包含经 yuc.wiki 核实的补录。 [线上站点](https://nsg.itsmygo.net/)
+从 2026 年已播出或上映的动画中为 16 个类别选择作品，保存草稿，导出 1620×2880 PNG，或生成只读分享链接。作品目录从 Bangumi 同步，并包含经 yuc.wiki 核实的补录。 [线上站点](https://nsg.itsmygo.net/)
 
 本仓库以已上线的源代码作为 Git 管理的起点。前端位于 `annual-anime-grid-2026/`，NestJS 后端和六条迁移位于 `api/`。Nginx 只对外转发 `/api/annual-anime-grid/`。
 
@@ -33,7 +33,7 @@ VITE_API_PROXY_TARGET=http://127.0.0.1:4406 npm run dev
 
 ## 生产更新
 
-从已审核的 Git 提交取源码，用 `npm ci` 和 `npm run build` 构建前端。按服务器的现有发布流程部署新的静态目录和后端镜像。应用新增迁移前备份 NSG 数据库，并继续使用服务器上的 NSG 私有环境文件及其现有数据卷。切换后检查 HTTPS、目录、草稿、只读分享和封面导出。
+从已审核的 Git 提交取源码，用 `npm ci` 和 `npm run build` 构建前端。按服务器的现有发布流程部署新后端镜像，用新镜像执行 `node dist/cli/sync-annual-anime-grid.js` 刷新目录筛选结果，再切换静态目录。应用新增迁移前备份 NSG 数据库，并继续使用服务器上的 NSG 私有环境文件及其现有数据卷。切换后检查 HTTPS、目录、草稿、只读分享和封面导出。
 
 `deploy/nginx.conf` 是生产反向代理配置，依赖站点的独立证书和 `/var/www/nsg/current`。根目录的 `compose.yaml` 提供本地隔离运行配置。生产环境继续使用 `/opt/apps/nsg` 下的专用 Compose 项目。
 

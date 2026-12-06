@@ -235,7 +235,7 @@ p {
 }
 .progress__bar {
   display: grid;
-  grid-template-columns: repeat(9, 12px);
+  grid-template-columns: repeat(16, 7px);
   gap: 3px;
 }
 .progress__seg {
@@ -289,7 +289,7 @@ p {
   padding: 8px 12px;
 }
 
-/* ---------- 九宫格 ---------- */
+/* ---------- 动画评选表 ---------- */
 .board {
   list-style: none;
   margin: 0 auto;
@@ -297,7 +297,7 @@ p {
   width: 100%;
   max-width: 600px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 .slot {
@@ -320,18 +320,16 @@ p {
 }
 .slot--empty .slot__main {
   border: 2px dashed #d6ccbb;
-  background: var(--surface-2);
+  background: #fff url('./assets/empty-slot.png') center / contain no-repeat;
 }
 .slot--empty .slot__main:hover {
   border-color: var(--accent);
-  background: #fff7f4;
 }
 .slot--focused .slot__main {
   box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--accent);
 }
 .slot--focused.slot--empty .slot__main {
   border-color: var(--accent);
-  background: #fff4f0;
 }
 .slot--filled {
   cursor: grab;
@@ -364,11 +362,25 @@ p {
   display: grid;
   place-items: center;
 }
-.slot--empty .slot__index {
-  background: transparent;
-  color: var(--muted);
+.slot__category {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 5px 4px;
+  background: var(--ink);
+  color: #fff;
+  text-align: center;
+  font-size: clamp(11px, 1.5vw, 14px);
+  font-weight: 700;
 }
-.slot--focused.slot--empty .slot__index {
+.slot--empty .slot__category {
+  background: var(--line);
+  color: var(--ink);
+}
+.slot--focused.slot--empty .slot__category {
+  background: var(--accent-soft);
   color: var(--accent-ink);
 }
 .slot__empty {
@@ -379,7 +391,8 @@ p {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  color: var(--muted);
+  color: var(--ink-2);
+  text-shadow: 0 0 5px #fff, 0 0 5px #fff, 0 0 2px #fff;
 }
 .slot__plus {
   font-size: 34px;
@@ -514,7 +527,6 @@ p {
   width: 100%;
   margin: 0 auto;
 }
-.inspector--empty,
 .inspector--moving {
   color: var(--muted);
   font-size: 14px;
@@ -632,21 +644,6 @@ p {
 .search__title {
   font-size: 15px;
   font-weight: 600;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px;
-}
-.search__title b {
-  color: var(--accent-ink);
-}
-.search__target-name {
-  color: var(--muted);
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100%;
 }
 .search__box {
   position: relative;
@@ -760,13 +757,11 @@ p {
 .result:hover:not(:disabled) {
   background: var(--surface-2);
 }
-.result:hover:not(:disabled) .result__action {
-  background: var(--ink);
-  color: #fff;
+.result[draggable='true'] {
+  cursor: grab;
 }
-.result--taken {
-  cursor: default;
-  opacity: 0.6;
+.result[draggable='true']:active {
+  cursor: grabbing;
 }
 .result__text {
   flex: 1;
@@ -803,19 +798,6 @@ p {
   border-radius: 4px;
   background: var(--line);
   color: var(--ink-2);
-}
-.result__action {
-  flex: none;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.result--taken .result__action {
-  background: var(--line);
-  color: var(--muted);
 }
 
 .result--skeleton {
@@ -926,8 +908,11 @@ p {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 22px 18px;
+}
+.shared__grid--legacy {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .shared__item {
   display: flex;
@@ -1167,8 +1152,14 @@ p {
   .slot__title {
     font-size: 12px;
   }
+  .slot__caption {
+    padding: 16px 4px 4px;
+  }
+  .slot__date {
+    font-size: 9px;
+  }
   .progress__bar {
-    grid-template-columns: repeat(9, 8px);
+    grid-template-columns: repeat(16, 5px);
   }
   .inspector {
     flex-direction: column;

@@ -1,3 +1,5 @@
+import { SLOT_CATEGORIES } from '../domain/slotCategories';
+
 /**
  * 数据访问层契约（前端 ⇄ 后端的唯一接缝）。
  *
@@ -10,7 +12,7 @@
 /** 作品形式 */
 export type AnimeFormat = 'TV' | 'MOVIE' | 'OVA' | 'ONA' | 'SPECIAL';
 
-/** 一个可被选入九宫格的动画条目。候选范围：2026 年首次播出 / 上映。 */
+/** 一个可被选入评选表的动画条目。候选范围：2026 年首次播出 / 上映。 */
 export interface Anime {
   /** 稳定唯一 ID（由服务端决定格式，前端视为不透明字符串） */
   id: string;
@@ -47,7 +49,7 @@ export interface SlotInput {
   animeId: string;
 }
 
-/** 九宫格写入载荷。slots 恒为 9 项，按位置排列；空位为 null */
+/** 评选表写入载荷。slots 恒为 16 项，按位置排列；空位为 null */
 export interface GridPayload {
   /** 昵称，选填，可为空字符串 */
   nickname: string;
@@ -61,7 +63,7 @@ export interface ResolvedSlot {
 export interface DraftRecord {
   draftId: string;
   nickname: string;
-  /** 恒为 9 项，空位为 null */
+  /** 当前格式为 16 项，旧草稿为 9 项，空位为 null */
   slots: (ResolvedSlot | null)[];
   savedAt: string;
 }
@@ -69,7 +71,7 @@ export interface DraftRecord {
 export interface ShareRecord {
   shareId: string;
   nickname: string;
-  /** 恒为 9 项且全部非空（只有选满才能分享） */
+  /** 当前格式为 16 项，旧分享为 9 项，全部非空 */
   slots: ResolvedSlot[];
   createdAt: string;
 }
@@ -135,5 +137,5 @@ export function describeError(err: unknown): string {
   return '发生未知错误，请重试';
 }
 
-export const SLOT_COUNT = 9;
+export const SLOT_COUNT = SLOT_CATEGORIES.length;
 export const TARGET_YEAR = 2026;

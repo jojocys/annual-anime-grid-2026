@@ -1,7 +1,6 @@
 import {
   ApiError,
   SLOT_COUNT,
-  TARGET_YEAR,
   type Anime,
   type AnimeGridApi,
   type DraftRecord,
@@ -12,6 +11,8 @@ import {
   type SearchParams,
   type ShareRecord,
 } from '../api';
+import { LEGACY_SLOT_COUNT } from '../../domain/slotCategories';
+import { isEligible } from '../../domain/grid';
 import { searchKey } from '../../domain/text';
 import { getCatalog, type CatalogEntry } from './catalog';
 import { DEFAULT_FAULTS, type MockFaults } from './faults';
@@ -77,7 +78,7 @@ export function decodeMockShareId(id: string): EncodedShare | null {
   if (!id.startsWith(SHARE_PREFIX)) return null;
   try {
     const data = JSON.parse(fromBase64Url(id.slice(SHARE_PREFIX.length))) as Omit<EncodedShare, 's'> & { s: unknown[] };
-    if (typeof data.n !== 'string' || !Array.isArray(data.s) || data.s.length !== SLOT_COUNT) return null;
+    if (typeof data.n !== 'string' || !Array.isArray(data.s) || (data.s.length !== SLOT_COUNT && data.s.length !== LEGACY_SLOT_COUNT)) return null;
     const ids = data.s.map((slot) => Array.isArray(slot) ? slot[0] : slot);
     if (!ids.every((slot): slot is string => typeof slot === 'string')) return null;
     return { ...data, s: ids };
@@ -91,8 +92,9 @@ export function decodeMockShareId(id: string): EncodedShare | null {
 export function createMockApi(deps: MockApiDeps): AnimeGridApi {
   const faults = deps.faults ?? (() => DEFAULT_FAULTS);
   const now = deps.now ?? (() => new Date());
-  const catalog = () => (deps.catalog ?? getCatalog)().filter((e) => e.anime.premiereDate.startsWith(`${TARGET_YEAR}-`));
-  const byId = (id: string): Anime | undefined => catalog().find((e) => e.anime.id === id)?.anime;
+  const allEntries = deps.catalog ?? getCatalog;
+  const catalog = () => allEntries().filter((e) => isEligible(e.anime));
+  const byId = (id: string): Anime | undefined => allEntries().find((e) => e.anime.id === id)?.anime;
 
   async function simulate(failFlag: keyof MockFaults, opts?: RequestOptions) {
     const f = faults();
@@ -101,11 +103,13 @@ export function createMockApi(deps: MockApiDeps): AnimeGridApi {
   }
 
   function validatePayload(p: GridPayload, requireFull: boolean) {
-    if (!Array.isArray(p.slots) || p.slots.length !== SLOT_COUNT) throw new ApiError('validation', '九宫格数据格式错误');
+    if (!Array.isArray(p.slots) || p.slots.length !== SLOT_COUNT) throw new ApiError('validation', '评选表数据格式错误');
     const ids = p.slots.filter(Boolean).map((s) => s!.animeId);
-    if (new Set(ids).size !== ids.length) throw new ApiError('validation', '同一部作品不能重复选择');
-    if (ids.some((id) => !byId(id))) throw new ApiError('validation', '包含不在候选范围内的作品');
-    if (requireFull && ids.length !== SLOT_COUNT) throw new ApiError('validation', '需要选满九部作品才能分享');
+    if (ids.some((id) => {
+      const anime = byId(id);
+      return !anime || !isEligible(anime);
+    })) throw new ApiError('validation', '包含不在候选范围内的作品');
+    if (requireFull && ids.length !== SLOT_COUNT) throw new ApiError('validation', '需要填满 16 格才能分享');
   }
 
   function resolve(p: GridPayload): (ResolvedSlot | null)[] {

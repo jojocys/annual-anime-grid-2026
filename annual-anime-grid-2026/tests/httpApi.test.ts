@@ -27,7 +27,7 @@ describe('http adapter', () => {
   it('uses POST for new drafts and PUT for existing ones', async () => {
     const { f, calls } = fakeFetch(() => json({ draftId: 'd1', savedAt: '2026-01-01T00:00:00Z' }));
     const api = createHttpApi({ baseUrl: '/api', fetchImpl: f });
-    const payload = { nickname: '', slots: Array(9).fill(null) };
+    const payload = { nickname: '', slots: Array(16).fill(null) };
     await api.saveDraft(payload, null);
     await api.saveDraft(payload, 'd1');
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['POST /api/drafts', 'PUT /api/drafts/d1']);
@@ -51,23 +51,25 @@ describe('http adapter', () => {
     await expect(api.searchAnime({ query: '' })).rejects.toMatchObject({ kind: 'timeout' });
   });
 
-  it('validates share shape', async () => {
+  it('accepts new and legacy shares and rejects invalid lengths', async () => {
     const slots = Array.from({ length: 9 }, (_, i) => ({ anime: anime(String(i)), reason: i ? '' : '喜欢' }));
     const api = createHttpApi({ baseUrl: '/api', fetchImpl: fakeFetch(() => json({ shareId: 's1', nickname: 'n', slots, createdAt: 'x' })).f });
     const rec = await api.getShare('s1');
     expect(rec?.slots).toHaveLength(9);
     expect(rec?.slots[0]).toEqual({ anime: { ...anime('0'), coverUrl: null } });
+    const current = createHttpApi({ baseUrl: '/api', fetchImpl: fakeFetch(() => json({ shareId: 's2', slots: Array(16).fill(slots[0]) })).f });
+    expect((await current.getShare('s2'))?.slots).toHaveLength(16);
     const bad = createHttpApi({ baseUrl: '/api', fetchImpl: fakeFetch(() => json({ shareId: 's1', slots: slots.slice(0, 3) })).f });
     await expect(bad.getShare('s1')).rejects.toMatchObject({ kind: 'server' });
   });
 
-  it('loads the annual catalog once and searches aliases including premieres with no exact day', async () => {
-    const items = [anime('1'), { ...anime('2', '2026-05'), aliases: ['光之夏'] }, anime('3', '2026')];
+  it('loads the annual catalog once and searches aliases while rejecting unknown dates', async () => {
+    const items = [anime('1'), { ...anime('2', '2026-05-01'), aliases: ['光之夏'] }, anime('3', '2026'), anime('4', '2026-05'), anime('5', '2026-02-30')];
     const { f, calls } = fakeFetch(() => json({ items, nextCursor: null, total: 3 }));
     const api = createHttpApi({ baseUrl: '/api', fetchImpl: f, fullCatalog: true });
     const [all, match] = await Promise.all([api.searchAnime({ query: '' }), api.searchAnime({ query: '光之夏' })]);
     expect(calls.map((call) => call.url)).toEqual(['/api/anime/catalog']);
-    expect(all.items.map((item) => item.id)).toEqual(['1', '2', '3']);
+    expect(all.items.map((item) => item.id)).toEqual(['1', '2']);
     expect(match.items.map((item) => item.id)).toEqual(['2']);
     expect((await api.searchAnime({ query: '没有这部' })).total).toBe(0);
     expect(calls).toHaveLength(1);

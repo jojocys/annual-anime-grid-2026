@@ -2,7 +2,6 @@ import { Body, Controller, Get, Header, Module, Param, Post, Put, Query, Streama
 import { ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators';
-import { CatalogModule } from '../catalog/catalog.module';
 import { AnnualAnimeGridService } from './annual-anime-grid.service';
 
 @ApiTags('annual-anime-grid')
@@ -58,7 +57,6 @@ class AnnualAnimeGridController {
 }
 
 @Module({
-  imports: [CatalogModule],
   controllers: [AnnualAnimeGridController],
   providers: [AnnualAnimeGridService],
 })

@@ -51,33 +51,34 @@ describe('mock search', () => {
   });
 });
 
-const ids = ['a2601', 'a2602', 'a2603', 'a2604', 'a2605', 'a2606', 'a2607', 'a2608', 'a2621'];
+const ids = ['a2601', 'a2602', 'a2603', 'a2604', 'a2605', 'a2606', 'a2607', 'a2608', 'a2621', 'a2601', 'a2602', 'a2603', 'a2604', 'a2605', 'a2606', 'a2607'];
 const full: GridPayload = { nickname: '测试君', slots: ids.map((id) => ({ animeId: id })) };
 
 describe('mock drafts & shares', () => {
   it('saves and loads drafts (partial allowed)', async () => {
     const { api } = setup();
-    const partial: GridPayload = { nickname: '', slots: [...full.slots.slice(0, 3), ...Array(6).fill(null)] };
+    const partial: GridPayload = { nickname: '', slots: [...full.slots.slice(0, 3), ...Array(13).fill(null)] };
     const { draftId } = await api.saveDraft(partial, null);
     const again = await api.saveDraft(full, draftId);
     expect(again.draftId).toBe(draftId);
     const rec = await api.loadDraft(draftId);
-    expect(rec?.slots.filter(Boolean)).toHaveLength(9);
+    expect(rec?.slots.filter(Boolean)).toHaveLength(16);
     expect(rec?.slots[0]?.anime.titleZh).toBe('星屑邮便局');
     expect(await api.loadDraft('nope')).toBeNull();
   });
 
-  it('rejects duplicate or out-of-range ids', async () => {
+  it('allows repeated titles and rejects out-of-range ids', async () => {
     const { api } = setup();
-    const dup: GridPayload = { nickname: '', slots: [full.slots[0], full.slots[0], ...Array(7).fill(null)] };
-    await expect(api.saveDraft(dup, null)).rejects.toMatchObject({ kind: 'validation' });
-    const old: GridPayload = { nickname: '', slots: [{ animeId: 'a2503' }, ...Array(8).fill(null)] };
+    const dup: GridPayload = { nickname: '', slots: [full.slots[0], full.slots[0], ...Array(14).fill(null)] };
+    const { draftId } = await api.saveDraft(dup, null);
+    expect((await api.loadDraft(draftId))?.slots.slice(0, 2).map((slot) => slot?.anime.id)).toEqual([ids[0], ids[0]]);
+    const old: GridPayload = { nickname: '', slots: [{ animeId: 'a2503' }, ...Array(15).fill(null)] };
     await expect(api.saveDraft(old, null)).rejects.toMatchObject({ kind: 'validation' });
   });
 
   it('creates share only for full grids; share id round-trips unicode', async () => {
     const { api } = setup();
-    await expect(api.createShare({ nickname: '', slots: [full.slots[0], ...Array(8).fill(null)] })).rejects.toMatchObject({ kind: 'validation' });
+    await expect(api.createShare({ nickname: '', slots: [full.slots[0], ...Array(15).fill(null)] })).rejects.toMatchObject({ kind: 'validation' });
     const { shareId } = await api.createShare(full);
     expect(decodeMockShareId(shareId)?.n).toBe('测试君');
     const rec = await api.getShare(shareId);

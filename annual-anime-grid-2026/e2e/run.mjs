@@ -31,7 +31,7 @@ const log = (msg) => console.log(`  ✓ ${String(++step).padStart(2, '0')} ${msg
 async function search(page, q) {
   const input = page.getByRole('searchbox');
   await input.fill(q);
-  await page.waitForFunction((q) => document.querySelector('.search__meta')?.textContent?.includes(q ? `「${q}」` : '2026 年首播'), q);
+  await page.waitForFunction((q) => document.querySelector('.search__meta')?.textContent?.includes(q ? `「${q}」` : '2026 年已播出'), q);
 }
 async function pick(page, title) {
   await page.locator('.result', { hasText: title }).first().click();
@@ -48,15 +48,28 @@ const slotTitle = (page, i) => page.getByTestId(`slot-${i}`).locator('.slot__tit
 try {
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 980 }, acceptDownloads: true, locale: 'zh-CN' });
   const page = await ctx.newPage();
+  await page.clock.setFixedTime(new Date('2026-12-06T12:00:00Z'));
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !/not-found\.jpg|404/.test(m.text()) && errors.push(m.text()));
 
   await page.goto(BASE + '?mock=fast');
   await page.getByTestId('search-results').waitFor();
-  assert.match(await progress(page), /已选\s*0\s*\/\s*9/);
-  assert.match(await page.locator('.search__meta').innerText(), /共 38 部/);
-  log('首页加载：浏览全部 2026 候选（38 部，已过滤 2025 条目），进度 0/9');
+  assert.match(await progress(page), /已选\s*0\s*\/\s*16/);
+  assert.match(await page.locator('.search__meta').innerText(), /共 37 部/);
+  assert.equal(await page.title(), '2026年动画评选表');
+  assert.equal(await page.getByRole('searchbox').getAttribute('placeholder'), '搜索中文名、原名或别名');
+  assert.equal(await page.locator('.inspector').count(), 0);
+  const firstSlot = page.getByTestId('slot-0').locator('.slot__main');
+  assert.match(await firstSlot.evaluate((slot) => getComputedStyle(slot).backgroundImage), /empty-slot/);
+  assert.deepEqual(await page.locator('.board .slot__category').allTextContents(), [
+    '最佳动画', '最佳原创', '最佳改编', '最想安利',
+    '最佳画面', '最佳音乐', '最佳op', '最佳ed',
+    '最意难平', '最被低估', '最欢乐', '最多讨论',
+    '最抽象', '最猎奇', '最炒作', '最被过誉',
+  ]);
+  assert.equal(await page.locator('.board').evaluate((board) => getComputedStyle(board).gridTemplateColumns.split(' ').length), 4);
+  log('首页标题、搜索框、4×4 标签顺序和空格状态正确');
 
   await search(page, '郵便局');
   const first = page.locator('.result').first();
@@ -64,13 +77,22 @@ try {
   assert.equal(await first.locator('img').count(), 1);
   await first.click();
   assert.equal(await slotTitle(page, 0), '星屑邮便局');
+  assert.equal(await firstSlot.evaluate((slot) => getComputedStyle(slot).backgroundImage), 'none');
   log('按原名搜索「郵便局」，结果含中文名/原名/封面/首播日期，放入第 1 格');
 
   await search(page, '星屑');
   assert.equal(await page.locator('.result').count(), 1, '2025 特别篇不应出现');
-  assert.equal(await page.locator('.result').first().isDisabled(), true);
-  assert.match(await page.locator('.result').first().innerText(), /已在第 1 格/);
-  log('同一作品不可重复选择（显示“已在第 1 格”）；2025 年条目不出现');
+  assert.equal(await first.isDisabled(), false);
+  assert.doesNotMatch(await first.innerText(), /第.*格/);
+  await first.dragTo(page.getByTestId('slot-15'));
+  assert.equal(await slotTitle(page, 15), '星屑邮便局');
+  assert.equal(await slotTitle(page, 0), '星屑邮便局');
+  await page.getByTestId('slot-15').dragTo(page.getByTestId('slot-14'));
+  assert.equal(await slotTitle(page, 14), '星屑邮便局');
+  assert.equal(await page.getByTestId('slot-15').locator('.slot__title').count(), 0);
+  await page.getByRole('button', { name: /撤销/ }).first().click();
+  await page.getByTestId('slot-1').locator('.slot__main').click();
+  log('从结果拖入最末格、同一作品入选多个类别、格子拖入空位');
 
   await search(page, '猫町');
   await pick(page, '猫町食堂');
@@ -102,11 +124,14 @@ try {
   log('封面缺失（null）与封面地址失效（404）均显示占位封面');
 
   await search(page, '');
-  while (!/已选\s*9/.test(await progress(page))) {
-    await page.locator('.result:not(:disabled)').first().click();
+  const emptySlots = page.locator('.slot--empty');
+  const remaining = await emptySlots.count();
+  for (let i = 0; i < remaining; i++) {
+    await emptySlots.first().locator('.slot__main').click();
+    await page.locator('.result').nth(i % 10).click();
   }
-  assert.match(await progress(page), /已选\s*9\s*\/\s*9/);
-  log('选满九部，进度 9/9');
+  assert.match(await progress(page), /已选\s*16\s*\/\s*16/);
+  log('填满 16 格，进度 16/16');
 
   // 移动：按钮模式
   const t0 = await slotTitle(page, 0);
@@ -142,8 +167,12 @@ try {
   await page.getByTestId('slot-2').locator('.slot__main').click();
   await page.getByRole('button', { name: '替换作品' }).click();
   await search(page, '银河');
-  assert.match(await page.locator('.result').first().innerText(), /替换第 3 格/);
-  await pick(page, '银河铁拳');
+  assert.doesNotMatch(await page.locator('.result').first().innerText(), /替换第/);
+  const replacement = page.locator('.result', { hasText: '银河铁拳' }).first();
+  const replacementSlot = page.getByTestId('slot-2');
+  await replacementSlot.scrollIntoViewIfNeeded();
+  await replacement.scrollIntoViewIfNeeded();
+  await replacement.dragTo(replacementSlot);
   assert.equal(await slotTitle(page, 2), '银河铁拳');
   await page.locator('.toast', { hasText: '已替换' }).waitFor();
   log('替换第 3 格的作品，并出现可撤销提示');
@@ -151,12 +180,12 @@ try {
   // 移除 + 撤销
   await page.getByTestId('slot-5').hover();
   await page.getByTestId('slot-5').locator('.slot__remove').click();
-  assert.match(await progress(page), /已选\s*8/);
+  assert.match(await progress(page), /已选\s*15/);
   assert.equal(await page.getByRole('button', { name: '导出图片' }).isDisabled(), true);
   assert.equal(await page.getByRole('button', { name: '生成分享链接' }).isDisabled(), true);
   await page.locator('.toast', { hasText: '已移除' }).getByRole('button', { name: '撤销' }).click();
-  assert.match(await progress(page), /已选\s*9/);
-  log('移除一部（未满九部时导出与分享不可用），通过提示条撤销');
+  assert.match(await progress(page), /已选\s*16/);
+  log('移除一格（未填满时导出与分享不可用），通过提示条撤销');
   await page.screenshot({ path: ART + '01-editor-full.png', fullPage: true });
 
   // 保存草稿：失败 → 重试
@@ -170,7 +199,7 @@ try {
   log('保存草稿失败 → 内容保留 → 重试保存成功');
 
   // 清空 → 恢复草稿
-  const before = await Promise.all([...Array(9).keys()].map((i) => slotTitle(page, i)));
+  const before = await Promise.all([...Array(16).keys()].map((i) => slotTitle(page, i)));
   await page.getByRole('button', { name: '清空', exact: true }).click();
   assert.match(await progress(page), /已选\s*0/);
   assert.match(await page.getByTestId('save-status').innerText(), /未保存的修改/);
@@ -179,14 +208,14 @@ try {
   await page.getByTestId('restore-error').waitFor();
   await toggleFault(page, '恢复草稿失败', false);
   await page.getByTestId('restore-error').getByRole('button', { name: '重试' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.slot--filled').length === 9);
-  const after = await Promise.all([...Array(9).keys()].map((i) => slotTitle(page, i)));
+  await page.waitForFunction(() => document.querySelectorAll('.slot--filled').length === 16);
+  const after = await Promise.all([...Array(16).keys()].map((i) => slotTitle(page, i)));
   assert.deepEqual(after, before);
-  log('清空 → 恢复草稿（先模拟失败再重试），九部按原顺序恢复');
+  log('清空 → 恢复草稿（先模拟失败再重试），16 格按原顺序恢复');
 
   // 刷新后恢复本地进度
   await page.reload();
-  await page.waitForFunction(() => document.querySelectorAll('.slot--filled').length === 9);
+  await page.waitForFunction(() => document.querySelectorAll('.slot--filled').length === 16);
   assert.equal(await page.getByPlaceholder('选填，会显示在图片和分享页').inputValue(), '企鹅观测员');
   await page.locator('.toast', { hasText: '已恢复你上次的编辑进度' }).waitFor();
   log('刷新页面后自动恢复编辑进度');
@@ -197,11 +226,11 @@ try {
   await preview.waitFor();
   await page.waitForFunction(() => document.querySelector('[data-testid="export-preview"]')?.naturalWidth === 1620);
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下载 PNG' }).click()]);
-  assert.match(download.suggestedFilename(), /^2026动画九宫格-企鹅观测员\.png$/);
+  assert.match(download.suggestedFilename(), /^2026年动画评选表-企鹅观测员\.png$/);
   await download.saveAs(ART + 'export.png');
   await page.screenshot({ path: ART + '05-export-dialog.png' });
   await page.getByRole('button', { name: '关闭', exact: true }).click();
-  log(`导出九宫格 PNG（1620×2880），文件名 ${download.suggestedFilename()}`);
+  log(`导出评选表 PNG（1620×2880），文件名 ${download.suggestedFilename()}`);
 
   // 分享：失败 → 重试
   await toggleFault(page, '生成分享失败', true);
@@ -227,19 +256,20 @@ try {
   vp.on('pageerror', (e) => errors.push('[visitor] ' + e.message));
   await vp.goto(url);
   await vp.getByTestId('shared-view').waitFor();
-  assert.equal(await vp.locator('[data-testid^="shared-item-"]').count(), 9);
-  assert.match(await vp.locator('.shared__title').innerText(), /企鹅观测员 的 2026 年度九部/);
+  assert.equal(await vp.locator('[data-testid^="shared-item-"]').count(), 16);
+  assert.match(await vp.locator('.shared__title').innerText(), /企鹅观测员的2026年动画评选表/);
+  assert.equal(await vp.getByTestId('shared-item-15').locator('.slot__category').innerText(), '最被过誉');
   assert.match(await vp.getByTestId('shared-item-0').innerText(), /2026\.\d\d\.\d\d 首播/);
   assert.equal(await vp.locator('input, textarea').count(), 0, '只读页不应有可编辑控件');
   await vp.screenshot({ path: ART + '07-shared-view.png', fullPage: true });
-  log('访客通过链接看到完整九部和昵称，页面只读');
+  log('访客通过链接看到完整 16 格和昵称，页面只读');
 
   await vp.goto(BASE + '#/s/not-a-real-id');
   await vp.getByTestId('share-view-error').getByText('链接无效或已失效').waitFor();
   log('无效分享链接显示“链接无效或已失效”');
 
   await vp.goto(url.replace('/#', '/?mock=fail-view#'));
-  await vp.getByTestId('share-view-error').getByText('九宫格加载失败').waitFor();
+  await vp.getByTestId('share-view-error').getByText('评选表加载失败').waitFor();
   await vp.evaluate(() => sessionStorage.setItem('anime-grid-2026:mock-faults', JSON.stringify({ latencyMs: 0 })));
   await vp.goto(url);
   await vp.getByTestId('shared-view').waitFor();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SLOT_COUNT, type Anime } from '../data/api';
 import { applyAction, nextEmptyIndex, NICKNAME_MAX } from '../domain/grid';
+import { SLOT_CATEGORIES } from '../domain/slotCategories';
 import { useGridEditor } from '../hooks/useGridEditor';
 import { FinishPanel } from './FinishPanel';
 import { GridBoard } from './GridBoard';
@@ -29,6 +30,7 @@ export function Editor() {
   const [focused, setFocused] = useState(() => Math.max(nextEmptyIndex(grid), 0));
   const [movingFrom, setMovingFrom] = useState<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const draggedAnime = useRef<Anime | null>(null);
 
   // 首次进入时提示已恢复本地暂存
   const greeted = useRef(false);
@@ -47,15 +49,21 @@ export function Editor() {
 
   const undoAction = { label: '撤销', onClick: ed.undo };
 
-  const handlePick = (anime: Anime) => {
-    const idx = focused;
+  const placeAnime = (anime: Anime, idx: number, advance: boolean) => {
     const prev = grid.slots[idx];
     const next = applyAction(grid, { type: 'place', index: idx, anime });
     if (next === grid) return;
     ed.place(idx, anime);
-    if (prev) toast(`第 ${idx + 1} 格已替换为《${anime.titleZh}》`, { action: undoAction });
-    const n = nextEmptyIndex(next, idx);
-    if (n !== -1) setFocused(n);
+    setMovingFrom(null);
+    if (prev) toast(`「${SLOT_CATEGORIES[idx]}」已替换为《${anime.titleZh}》`, { action: undoAction });
+    const nextFocus = advance ? nextEmptyIndex(next, idx) : idx;
+    setFocused(nextFocus === -1 ? idx : nextFocus);
+  };
+
+  const handleAnimeDrop = (animeId: string, to: number) => {
+    const anime = draggedAnime.current;
+    draggedAnime.current = null;
+    if (anime?.id === animeId) placeAnime(anime, to, false);
   };
 
   const handleRemove = (i: number) => {
@@ -87,7 +95,7 @@ export function Editor() {
     ed.edit({ type: 'clear' });
     setFocused(0);
     setMovingFrom(null);
-    toast('已清空九宫格', { action: undoAction });
+    toast('已清空评选表', { action: undoAction });
   };
 
   const handleRestore = async () => {
@@ -139,7 +147,7 @@ export function Editor() {
   return (
     <main className="editor">
       <div className="editor__main">
-        <section className="board-card" aria-label="我的九宫格">
+        <section className="board-card" aria-label="我的动画评选表">
           <div className="board-card__head">
             <label className="nickname">
               <span className="nickname__label">昵称</span>
@@ -198,7 +206,7 @@ export function Editor() {
           )}
           {ed.localPersistFailed && <p className="inline-error">浏览器存储不可用，本机自动暂存已暂停，请及时保存草稿。</p>}
 
-          <GridBoard slots={grid.slots} focusedIndex={focused} movingFrom={movingFrom} onSlotClick={handleSlotClick} onMove={handleMove} onRemove={handleRemove} />
+          <GridBoard slots={grid.slots} focusedIndex={focused} movingFrom={movingFrom} onSlotClick={handleSlotClick} onMove={handleMove} onAnimeDrop={handleAnimeDrop} onRemove={handleRemove} />
 
           <Inspector
             index={focused}
@@ -215,7 +223,11 @@ export function Editor() {
       </div>
 
       <aside className="editor__side">
-        <SearchPanel grid={grid} targetIndex={focused} onPick={handlePick} inputRef={searchInputRef} />
+        <SearchPanel
+          onPick={(anime) => placeAnime(anime, focused, true)}
+          onDragAnime={(anime) => { draggedAnime.current = anime; }}
+          inputRef={searchInputRef}
+        />
       </aside>
     </main>
   );

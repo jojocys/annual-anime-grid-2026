@@ -3,12 +3,11 @@ import type { AnnualAnimeGridSubject, Prisma } from '@prisma/client';
 import { request } from 'undici';
 import { z } from 'zod';
 import { PrismaService } from '../../common/prisma.service';
-import { RedisService } from '../../common/redis.service';
 import { ANIME_TYPE, type BgmSubject, extractAliases, flattenInfoboxValue, httpsUrl, inferKind } from '../catalog/bangumi-mapper';
-import { BangumiUnavailableError, CatalogService } from '../catalog/catalog.service';
+import { airDateThrough, isCatalogProduction } from './catalog-eligibility';
 
 const YEAR = 2026;
-const SLOT_COUNT = 9;
+const SLOT_COUNT = 16;
 const MAX_SUBJECT_ID = 2_147_483_647;
 const MAX_COVER_BYTES = 8 * 1024 * 1024;
 const FORMATS = { TV: 'TV', Movie: 'MOVIE', OVA: 'OVA', WEB: 'ONA', Special: 'SPECIAL' } as const;
@@ -45,8 +44,12 @@ const searchInput = z.object({
 
 const idInput = z.string().uuid();
 
+function searchKey(input: string) {
+  return input.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
+}
+
 function gridId(id: string) {
-  if (!idInput.safeParse(id).success) throw new NotFoundException('找不到这个九宫格');
+  if (!idInput.safeParse(id).success) throw new NotFoundException('找不到这份评选表');
   return id;
 }
 
@@ -56,11 +59,11 @@ function exactDate(value: string | undefined | null): Date | null {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : null;
 }
 
-function toCatalogRow(subject: BgmSubject, annualBrowse = false): AnnualAnimeGridSubject | null {
+function toCatalogRow(subject: BgmSubject): AnnualAnimeGridSubject | null {
   if (!subject || subject.type !== ANIME_TYPE || subject.nsfw || !subject.name) return null;
   if (!Number.isInteger(subject.id) || subject.id <= 0 || subject.id > MAX_SUBJECT_ID || subject.id === 184017) return null;
   let date = exactDate(subject.date);
-  if (!date && (!annualBrowse || subject.date)) return null;
+  if (!date && subject.date) return null;
   let month: number | null = null;
   if (!date) {
     const hints = (subject.infobox ?? []).filter((x) => PREMIERE_KEYS.has(x.key)).flatMap((x) => flattenInfoboxValue(x.value));
@@ -84,7 +87,7 @@ function toCatalogRow(subject: BgmSubject, annualBrowse = false): AnnualAnimeGri
     format: FORMATS[inferKind(subject)],
     popularity: Object.values(subject.collection ?? {}).reduce((sum, value) => sum + (Number.isInteger(value) ? value : 0), 0),
     aliases: extractAliases(subject).map((entry) => entry.alias),
-    listed: annualBrowse,
+    listed: !!date && isCatalogProduction(subject),
   };
 }
 
@@ -109,58 +112,36 @@ function presentSlots(slots: Prisma.JsonValue) {
 
 @Injectable()
 export class AnnualAnimeGridService {
-  constructor(
-    private readonly catalog: CatalogService,
-    private readonly prisma: PrismaService,
-    private readonly redis: RedisService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async search(input: unknown): Promise<SearchPage> {
     const parsed = searchInput.safeParse(input);
     if (!parsed.success) throw new BadRequestException('搜索参数无效');
     const { q, cursor: offset, limit } = parsed.data;
-    const key = ['annual-anime-grid', YEAR, 'search', offset, limit, q.toLowerCase()].join(':');
-    const cached = await this.redis.getJSON<SearchPage>(key);
-    if (cached) return cached;
-
-    const source = await this.catalog.searchAnimeByYear(q, YEAR, limit, offset).catch((error: unknown) => {
-      if (error instanceof BangumiUnavailableError) throw new ServiceUnavailableException('Bangumi 暂时无法响应');
-      throw error;
-    });
-    const subjects = new Map<number, AnnualAnimeGridSubject>();
-    for (const entry of source.data) {
-      const row = toCatalogRow(entry);
-      if (row) subjects.set(row.id, row);
-    }
-    const rows = [...subjects.values()].sort((a, b) => a.id - b.id);
-    if (rows.length) {
-      // Lock subjects in a consistent order when pages from concurrent searches overlap.
-      await this.prisma.$transaction(rows.map((row) => this.prisma.annualAnimeGridSubject.upsert({
-        where: { id: row.id },
-        update: {
-          title_zh: row.title_zh, title_original: row.title_original, cover_url: row.cover_url,
-          premiere_date: row.premiere_date, premiere_month: row.premiere_month, format: row.format,
-        },
-        create: row,
-      })));
-    }
-
-    const next = offset + source.data.length;
-    const page = {
-      items: Array.from(subjects.values(), presentAnime),
-      nextCursor: next > offset && next < source.total ? String(next) : null,
-      total: source.total,
+    const key = searchKey(q);
+    const rows = await this.catalogRows();
+    const matches = key ? rows.filter((row) => (
+      [row.title_zh, row.title_original, ...row.aliases].some((title) => searchKey(title).includes(key))
+    )) : rows;
+    const next = offset + limit;
+    return {
+      items: matches.slice(offset, next).map(presentAnime),
+      nextCursor: next < matches.length ? String(next) : null,
+      total: matches.length,
     };
-    await this.redis.setJSON(key, page, 300);
-    return page;
+  }
+
+  private async catalogRows() {
+    const rows = await this.prisma.annualAnimeGridSubject.findMany({
+      where: { listed: true, premiere_date: { lte: airDateThrough() } },
+      orderBy: [{ popularity: 'desc' }, { premiere_date: 'asc' }, { id: 'asc' }],
+    });
+    if (!rows.length) throw new ServiceUnavailableException('全年动画目录尚未同步');
+    return rows;
   }
 
   async readCatalog() {
-    const rows = await this.prisma.annualAnimeGridSubject.findMany({
-      where: { listed: true },
-      orderBy: [{ popularity: 'desc' }, { premiere_date: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
-    });
-    if (!rows.length) throw new ServiceUnavailableException('全年动画目录尚未同步');
+    const rows = await this.catalogRows();
     const items = rows.map((row) => ({ ...presentAnime(row), aliases: row.aliases }));
     return { items, total: items.length, nextCursor: null };
   }
@@ -200,7 +181,7 @@ export class AnnualAnimeGridService {
   async syncCatalog(subjects: BgmSubject[], aliases: Record<string, string[]>, supplements: CatalogSupplement[]) {
     const rows = new Map<number, AnnualAnimeGridSubject>();
     for (const subject of subjects) {
-      const row = toCatalogRow(subject, true);
+      const row = toCatalogRow(subject);
       if (!row) continue;
       row.aliases = [...new Set([...row.aliases, ...(aliases[row.id] ?? [])])];
       rows.set(row.id, row);
@@ -216,7 +197,7 @@ export class AnnualAnimeGridService {
       rows.set(entry.id, {
         id: entry.id, title_zh: entry.title, title_original: entry.original ?? entry.title, cover_url: null,
         premiere_date: date, premiere_month: date ? date.getUTCMonth() + 1 : month ? Number(month[1]) : null,
-        format: entry.format, popularity: 0, aliases: aliases[entry.id] ?? [], listed: true,
+        format: entry.format, popularity: 0, aliases: aliases[entry.id] ?? [], listed: !!date,
       });
       supplemented++;
     }
@@ -230,8 +211,10 @@ export class AnnualAnimeGridService {
         data: { listed: false },
       });
     }, { timeout: 90_000 });
+    const through = airDateThrough();
     return {
       total: ordered.length,
+      eligible: ordered.filter((row) => row.listed && row.premiere_date && row.premiere_date <= through).length,
       dated: ordered.filter((row) => row.premiere_date).length,
       verifiedSupplements: supplemented,
     };
@@ -242,12 +225,11 @@ export class AnnualAnimeGridService {
     if (!parsed.success) throw new BadRequestException('昵称或格子内容无效');
     const { nickname, slots } = parsed.data;
     const ids = slots.flatMap((slot) => slot ? [slot.animeId] : []);
-    if (isShare && ids.length !== SLOT_COUNT) throw new BadRequestException('选满九部动画后才能分享');
-    if (new Set(ids).size !== ids.length) throw new BadRequestException('同一部动画只能选一次');
+    if (isShare && ids.length !== SLOT_COUNT) throw new BadRequestException('填满 16 格后才能分享');
 
     const subjects = new Map<number, AnnualAnimeGridSubject>();
     if (ids.length) {
-      const rows = await this.prisma.annualAnimeGridSubject.findMany({ where: { id: { in: ids } } });
+      const rows = await this.prisma.annualAnimeGridSubject.findMany({ where: { id: { in: [...new Set(ids)] } } });
       for (const row of rows) subjects.set(row.id, row);
     }
     const resolvedSlots = slots.map((slot) => {

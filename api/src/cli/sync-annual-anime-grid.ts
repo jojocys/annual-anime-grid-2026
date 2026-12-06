@@ -21,7 +21,7 @@ async function main() {
   const prisma = new PrismaService();
   const redis = new RedisService(cfg);
   const catalog = new CatalogService(prisma, redis, cfg);
-  const grids = new AnnualAnimeGridService(catalog, prisma, redis);
+  const grids = new AnnualAnimeGridService(prisma);
   const [snapshot] = process.argv.slice(2);
   // The optional input is a complete, previously downloaded Bangumi browse snapshot.
   const subjects = snapshot

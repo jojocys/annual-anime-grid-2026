@@ -51,7 +51,7 @@ export function FinishPanel({ grid, filled, signature }: Props) {
         <h2 id="finish-title" className="finish__title">
           完成与分享
         </h2>
-        <p className="finish__hint">{complete ? '九部都选好了，可以导出图片或分享给朋友。' : `再选 ${remaining} 部即可导出图片与生成分享链接`}</p>
+        <p className="finish__hint">{complete ? '16 格都选好了，可以导出图片或分享给朋友。' : `再填 ${remaining} 格即可导出图片与生成分享链接`}</p>
       </div>
       <div className="finish__actions">
         <ExportButton disabled={!complete} nickname={grid.nickname} slots={grid.slots.filter(Boolean) as ResolvedSlot[]} />
@@ -84,7 +84,7 @@ export function FinishPanel({ grid, filled, signature }: Props) {
             </a>
           </div>
           <p className={`share-box__note${stale ? ' share-box__note--warn' : ''}`}>
-            {stale ? '九宫格在生成链接后又有修改，链接仍是旧版本，请重新生成。' : '链接是生成时的快照，访客只能查看，不能编辑。'}
+            {stale ? '评选表在生成链接后又有修改，链接仍是旧版本，请重新生成。' : '链接是生成时的快照，访客只能查看，不能编辑。'}
           </p>
         </div>
       )}

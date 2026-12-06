@@ -26,7 +26,7 @@ let step = 0;
 const log = (msg) => console.log(`  ✓ ${String(++step).padStart(2, '0')} ${msg}`);
 const WC_KEY = 'anime-grid-2026:working-copy:v1';
 
-// —— 九格封面场景 ——
+// —— 16 格封面场景 ——
 const REMOTE_OK = [
   'https://picsum.photos/id/1025/300/400', // 真实远程，CORS 允许（302 跳转到 CDN）
   'https://picsum.photos/id/1084/300/400',
@@ -49,8 +49,8 @@ function seededGrid() {
   return {
     grid: {
       nickname: '远程封面测试员',
-      slots: COVERS.map((coverUrl, i) => ({
-        anime: { id: `r${i}`, titleZh: ['远方的列车', '北境之森', '黑犬日记', '示例作品', '无跨域图源', '纯色测试', '拒绝跨域', '永不响应的封面', '没有封面的作品'][i], titleOriginal: `Remote ${i}`, coverUrl, premiereDate: `2026-0${(i % 9) + 1}-1${i}`, format: i === 3 ? 'MOVIE' : 'TV' },
+      slots: [...COVERS, ...Array(7).fill(null)].map((coverUrl, i) => ({
+        anime: { id: `r${i}`, titleZh: ['远方的列车', '北境之森', '黑犬日记', '示例作品', '无跨域图源', '纯色测试', '拒绝跨域', '永不响应的封面', '没有封面的作品'][i] ?? '额外作品', titleOriginal: `Remote ${i}`, coverUrl, premiereDate: `2026-05-${String(i + 1).padStart(2, '0')}`, format: i === 3 ? 'MOVIE' : 'TV' },
       })),
     },
     draftId: null,
@@ -96,9 +96,9 @@ async function analyzePng(page, file, expectedUrls) {
         return [r / n, g / n, b / n].map((v) => Math.round(v));
       };
       const out = [];
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < urls.length; i++) {
         const R = coverRect(i);
-        const sx = Math.round(R.w * 0.2 * s), sy = Math.round(R.h * 0.15 * s), sw = Math.round(R.w * 0.6 * s), sh = Math.round(R.h * 0.5 * s);
+        const sx = Math.round(R.w * 0.2 * s), sy = Math.round(R.h * 0.22 * s), sw = Math.round(R.w * 0.6 * s), sh = Math.round(R.h * 0.5 * s);
         const got = mean(cx, Math.round(R.x * s) + sx, Math.round(R.y * s) + sy, sw, sh);
         let expected = null;
         if (urls[i]) {
@@ -143,24 +143,24 @@ try {
     await page.goto(BASE + '?mock=fast');
     await page.evaluate(([k, v]) => localStorage.setItem(k, v), [WC_KEY, JSON.stringify(seededGrid())]);
     await page.reload();
-    await page.waitForFunction(() => document.querySelectorAll('.slot--filled').length === 9);
+    await page.waitForFunction(() => document.querySelectorAll('.slot--filled').length === 16);
 
     // 页面展示不受 CORS 影响：不带 CORS 头的真实远程图在页面上照常显示
     await page.waitForFunction(() => {
       const img = document.querySelector('[data-testid="slot-4"] img');
       return img && img.complete && img.naturalWidth > 0;
     }, null, { timeout: 15000 });
-    log('编辑页：9 格含真实远程封面、无 CORS 图源、超时图源与空封面；页面上无 CORS 的远程图照常显示');
+    log('编辑页：16 格含真实远程封面、无 CORS 图源、超时图源与空封面；页面上无 CORS 的远程图照常显示');
 
     const t0 = Date.now();
     const { covers, filename } = await exportAndDownload(page, ART + 'export-editor-remote.png');
     const took = ((Date.now() - t0) / 1000).toFixed(1);
-    assert.deepEqual(covers, EXPECT, `封面结果不符：${covers}`);
-    assert.equal(filename, '2026动画九宫格-远程封面测试员.png');
+    assert.deepEqual(covers, [...EXPECT, ...Array(7).fill('missing')], `封面结果不符：${covers}`);
+    assert.equal(filename, '2026年动画评选表-远程封面测试员.png');
     const notice = await page.getByTestId('export-cover-notice').innerText();
-    assert.match(notice, /3 张封面加载失败[\s\S]*1 部作品暂无封面/);
+    assert.match(notice, /3 张封面加载失败[\s\S]*8 部作品暂无封面/);
     await page.screenshot({ path: ART + 'export-dialog-editor.png' });
-    log(`导出完成（${took}s，含 8s 超时兜底），封面结果 = ${covers.join(',')}；预览提示“3 张加载失败 / 1 部无封面”`);
+    log(`导出完成（${took}s，含 8s 超时兜底），封面结果 = ${covers.join(',')}；预览提示“3 张加载失败 / 8 部无封面”`);
 
     const ana = await analyzePng(page, ART + 'export-editor-remote.png', COVERS.map((u, i) => (EXPECT[i] === 'image' ? u : null)));
     assert.equal(ana.width, 1620);
@@ -190,10 +190,10 @@ try {
     await page.goto(BASE + '?mock=fast');
     await page.evaluate(([k, v]) => localStorage.setItem(k, v), [WC_KEY, JSON.stringify(seededGrid())]);
     await page.reload();
-    await page.waitForFunction(() => document.querySelectorAll('.slot--filled').length === 9);
+    await page.waitForFunction(() => document.querySelectorAll('.slot--filled').length === 16);
     await ctx.route(/^https?:\/\/(?!localhost:5197)/, (r) => r.abort('internetdisconnected'));
     const { covers } = await exportAndDownload(page, ART + 'export-offline.png');
-    assert.deepEqual(covers, ['failed', 'failed', 'failed', 'failed', 'failed', 'failed', 'failed', 'failed', 'missing']);
+    assert.deepEqual(covers, [...Array(8).fill('failed'), ...Array(8).fill('missing')]);
     log('所有远程封面都不可用（模拟断网）时导出仍完成，全部使用占位封面');
     await ctx.close();
   }
@@ -210,7 +210,7 @@ try {
     await page.getByTestId('shared-view').waitFor();
     const { covers, filename } = await exportAndDownload(page, ART + 'export-shared.png');
     assert.deepEqual(covers, ['image', 'failed', 'image', 'image', 'missing', 'image', 'image', 'image', 'image']);
-    assert.equal(filename, '2026动画九宫格-分享页访客.png');
+    assert.equal(filename, '2026年动画评选表-分享页访客.png');
     await page.screenshot({ path: ART + 'export-dialog-shared.png' });
     log(`只读分享页可导出（${filename}），失效封面与无封面均有占位`);
     await ctx.close();
@@ -293,7 +293,7 @@ try {
     await page.locator('.result', { hasText: '星屑邮便局' }).tap();
     assert.equal(await page.getByTestId('slot-4').locator('.slot__title').innerText(), '星屑邮便局');
     await page.locator('.search__input').fill('');
-    await page.locator('.search__meta', { hasText: '共 38 部' }).waitFor();
+    await page.locator('.search__meta', { hasText: '2026 年已播出 / 上映作品' }).waitFor();
     const list = await page.evaluate(() => {
       const b = document.querySelector('.search__body');
       b.scrollTop = 400;

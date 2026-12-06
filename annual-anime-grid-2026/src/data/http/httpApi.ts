@@ -1,7 +1,6 @@
 import {
   ApiError,
   SLOT_COUNT,
-  TARGET_YEAR,
   type Anime,
   type AnimeGridApi,
   type DraftRecord,
@@ -11,6 +10,8 @@ import {
   type SearchPage,
   type ShareRecord,
 } from '../api';
+import { LEGACY_SLOT_COUNT } from '../../domain/slotCategories';
+import { isEligible } from '../../domain/grid';
 import { searchKey } from '../../domain/text';
 
 /**
@@ -90,7 +91,10 @@ export function createHttpApi(options: HttpApiOptions): AnimeGridApi {
         if (opts?.signal?.aborted) throw new ApiError('aborted', 'aborted');
         // Share the one initial fetch across searches, including when typing aborts an older query.
         fullCatalog ??= request<SearchPage>('GET', '/anime/catalog', undefined, undefined)
-          .then(parseSearchPage)
+          .then((response) => {
+            const page = parseSearchPage(response);
+            return { ...page, total: page.items.length };
+          })
           .catch((error: unknown) => {
             fullCatalog = undefined;
             throw error;
@@ -169,12 +173,12 @@ function parseSearchPage(page: SearchPage | null): SearchPage {
   if (!page || !Array.isArray(page.items)) throw new ApiError('server', '响应格式错误');
   const items = page.items
     .map(parseAnime)
-    .filter((a): a is Anime => !!a && a.premiereDate.slice(0, 4) === String(TARGET_YEAR));
+    .filter((a): a is Anime => !!a && isEligible(a));
   return { items, nextCursor: typeof page.nextCursor === 'string' && page.nextCursor ? page.nextCursor : null, total: typeof page.total === 'number' ? page.total : undefined };
 }
 
 function parseSlots(raw: unknown, allowEmpty: boolean): (ResolvedSlot | null)[] {
-  if (!Array.isArray(raw) || raw.length !== SLOT_COUNT) throw new ApiError('server', '响应格式错误');
+  if (!Array.isArray(raw) || (raw.length !== SLOT_COUNT && raw.length !== LEGACY_SLOT_COUNT)) throw new ApiError('server', '响应格式错误');
   return raw.map((s) => {
     if (s === null && allowEmpty) return null;
     const anime = parseAnime((s as { anime?: unknown })?.anime);

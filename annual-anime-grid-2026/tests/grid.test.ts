@@ -5,14 +5,16 @@ import { applyAction, createHistory, emptyGrid, filledCount, historyReducer, nex
 const mk = (id: string, date = '2026-04-01'): Anime => ({ id, titleZh: `作品${id}`, titleOriginal: `Orig ${id}`, coverUrl: null, premiereDate: date, format: 'TV' });
 
 describe('grid actions', () => {
-  it('places, replaces, rejects duplicates and non-2026 entries', () => {
+  it('places and replaces, supports repeated titles across categories, and rejects non-2026 entries', () => {
     let s = applyAction(emptyGrid(), { type: 'place', index: 0, anime: mk('a') });
     expect(s.slots[0]?.anime.id).toBe('a');
-    expect(applyAction(s, { type: 'place', index: 1, anime: mk('a') })).toBe(s); // duplicate
+    s = applyAction(s, { type: 'place', index: 15, anime: mk('a') });
+    expect(s.slots[15]?.anime.id).toBe('a');
+    expect(applyAction(s, { type: 'place', index: 0, anime: mk('a') })).toBe(s);
     expect(applyAction(s, { type: 'place', index: 1, anime: mk('old', '2025-12-31') })).toBe(s); // wrong year
     s = applyAction(s, { type: 'place', index: 0, anime: mk('b') }); // replace
     expect(s.slots[0]?.anime.id).toBe('b');
-    expect(filledCount(s)).toBe(1);
+    expect(filledCount(s)).toBe(2);
   });
 
   it('moves (swap / into empty), removes, clears but keeps nickname', () => {
@@ -41,13 +43,14 @@ describe('grid actions', () => {
     let s = emptyGrid();
     for (const i of [0, 1, 2, 4]) s = applyAction(s, { type: 'place', index: i, anime: mk(String(i)) });
     expect(nextEmptyIndex(s, 2)).toBe(3);
-    expect(nextEmptyIndex(s, 8)).toBe(3);
+    expect(nextEmptyIndex(s, 15)).toBe(3);
   });
 
   it('sanitizes bad stored data', () => {
     const s = sanitizeGrid({ nickname: 123, slots: [{ anime: mk('a'), reason: '旧理由' }, { anime: mk('a') }, 'junk', null] });
-    expect(s.slots).toHaveLength(9);
-    expect(filledCount(s)).toBe(1);
+    expect(s.slots).toHaveLength(16);
+    expect(filledCount(s)).toBe(2);
+    expect(s.slots.slice(9)).toEqual(Array(7).fill(null));
     expect(s.nickname).toBe('');
     expect(s.slots[0]).toEqual({ anime: mk('a') });
   });
@@ -58,7 +61,7 @@ describe('grid actions', () => {
     const p = toPayload(s);
     expect(p.nickname).toBe('我');
     expect(p.slots[0]).toEqual({ animeId: 'a' });
-    expect(p.slots).toHaveLength(9);
+    expect(p.slots).toHaveLength(16);
   });
 });
 

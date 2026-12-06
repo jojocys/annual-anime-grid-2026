@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../data/ApiContext';
 import { describeError, isAbortError, type ShareRecord } from '../data/api';
+import { GRID_TITLE, LEGACY_SLOT_COUNT, SLOT_CATEGORIES } from '../domain/slotCategories';
 import { FORMAT_LABEL, premiereLabel } from '../domain/text';
 import { goEditor } from '../lib/router';
 import { Cover } from './Cover';
@@ -29,10 +30,10 @@ export function SharedView({ shareId }: { shareId: string }) {
   useEffect(() => {
     if (state.status === 'ok') {
       const n = state.share.nickname.trim();
-      document.title = `${n ? n + ' 的' : ''}2026 动画九宫格`;
+      document.title = `${n ? n + ' 的' : ''}${GRID_TITLE}`;
     }
     return () => {
-      document.title = '2026 动画自选九宫格';
+      document.title = GRID_TITLE;
     };
   }, [state]);
 
@@ -43,7 +44,7 @@ export function SharedView({ shareId }: { shareId: string }) {
           <span className="sk sk--line" style={{ width: 240, height: 28 }} />
         </div>
         <ol className="shared__grid">
-          {Array.from({ length: 9 }, (_, i) => (
+          {Array.from({ length: SLOT_CATEGORIES.length }, (_, i) => (
             <li key={i} className="shared__item">
               <span className="sk sk--poster" />
             </li>
@@ -57,7 +58,7 @@ export function SharedView({ shareId }: { shareId: string }) {
     return (
       <main className="shared shared--message">
         <div className={`notice${state.status === 'error' ? ' notice--error' : ''}`} role="alert" data-testid="share-view-error">
-          <p className="notice__title">{state.status === 'error' ? '九宫格加载失败' : '链接无效或已失效'}</p>
+          <p className="notice__title">{state.status === 'error' ? '评选表加载失败' : '链接无效或已失效'}</p>
           <p>{state.status === 'error' ? state.error : '请向分享者确认链接是否完整。'}</p>
           <div className="notice__actions">
             {state.status === 'error' && (
@@ -66,7 +67,7 @@ export function SharedView({ shareId }: { shareId: string }) {
               </button>
             )}
             <button type="button" className="btn" onClick={goEditor}>
-              去做我自己的九宫格
+              制作我的评选表
             </button>
           </div>
         </div>
@@ -76,18 +77,19 @@ export function SharedView({ shareId }: { shareId: string }) {
 
   const { share } = state;
   const nick = share.nickname.trim();
+  const legacy = share.slots.length === LEGACY_SLOT_COUNT;
   return (
     <main className="shared" data-testid="shared-view">
       <header className="shared__head">
-        <p className="shared__kicker">只读分享 · 2026 动画自选九宫格</p>
-        <h1 className="shared__title">{nick ? `${nick} 的 2026 年度九部` : '一份 2026 年度九部动画'}</h1>
+        <p className="shared__kicker">只读分享</p>
+        <h1 className="shared__title">{nick ? `${nick}的${GRID_TITLE}` : GRID_TITLE}</h1>
       </header>
 
-      <ol className="shared__grid">
+      <ol className={legacy ? 'shared__grid shared__grid--legacy' : 'shared__grid'}>
         {share.slots.map((s, i) => (
-          <li key={s.anime.id} className="shared__item" data-testid={`shared-item-${i}`}>
+          <li key={i} className="shared__item" data-testid={`shared-item-${i}`}>
             <div className="shared__poster">
-              <span className="slot__index">{i + 1}</span>
+              {legacy ? <span className="slot__index">{i + 1}</span> : <span className="slot__category">{SLOT_CATEGORIES[i]}</span>}
               <Cover anime={s.anime} variant="card" />
             </div>
             <div className="shared__info">

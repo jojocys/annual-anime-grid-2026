@@ -1,5 +1,7 @@
 import { useState, type DragEvent } from 'react';
 import type { SlotEntry } from '../domain/grid';
+import { ANIME_DRAG_TYPE, SLOT_DRAG_TYPE } from '../domain/gridDrag';
+import { SLOT_CATEGORIES } from '../domain/slotCategories';
 import { formatPremiere } from '../domain/text';
 import { Cover } from './Cover';
 
@@ -9,26 +11,27 @@ interface Props {
   movingFrom: number | null;
   onSlotClick: (index: number) => void;
   onMove: (from: number, to: number) => void;
+  onAnimeDrop: (animeId: string, to: number) => void;
   onRemove: (index: number) => void;
 }
 
-const DND_TYPE = 'application/x-anime-grid-slot';
-
-export function GridBoard({ slots, focusedIndex, movingFrom, onSlotClick, onMove, onRemove }: Props) {
+export function GridBoard({ slots, focusedIndex, movingFrom, onSlotClick, onMove, onAnimeDrop, onRemove }: Props) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
 
   const handleDrop = (e: DragEvent, to: number) => {
+    const animeId = e.dataTransfer.getData(ANIME_DRAG_TYPE);
+    const slot = e.dataTransfer.getData(SLOT_DRAG_TYPE);
+    if (!animeId && !slot) return;
     e.preventDefault();
-    const raw = e.dataTransfer.getData(DND_TYPE) || e.dataTransfer.getData('text/plain');
-    const from = dragFrom ?? parseInt(raw, 10);
     setDragFrom(null);
     setDragOver(null);
-    if (Number.isInteger(from) && from !== to) onMove(from, to);
+    if (animeId) onAnimeDrop(animeId, to);
+    else if (dragFrom !== null && slot === String(dragFrom) && dragFrom !== to) onMove(dragFrom, to);
   };
 
   return (
-    <ol className={`board${movingFrom !== null ? ' board--moving' : ''}`} aria-label="九宫格">
+    <ol className={`board${movingFrom !== null ? ' board--moving' : ''}`} aria-label="动画评选表">
       {slots.map((entry, i) => {
         const cls = [
           'slot',
@@ -41,8 +44,8 @@ export function GridBoard({ slots, focusedIndex, movingFrom, onSlotClick, onMove
           .filter(Boolean)
           .join(' ');
         const label = entry
-          ? `第 ${i + 1} 格：${entry.anime.titleZh}${movingFrom !== null && movingFrom !== i ? '，点击与此格交换' : ''}`
-          : `第 ${i + 1} 格：空${movingFrom !== null ? '，点击移动到此格' : ''}`;
+          ? `${SLOT_CATEGORIES[i]}：${entry.anime.titleZh}${movingFrom !== null && movingFrom !== i ? '，点击与此格交换' : ''}`
+          : `${SLOT_CATEGORIES[i]}：空${movingFrom !== null ? '，点击移动到此格' : ''}`;
         return (
           <li
             key={i}
@@ -50,8 +53,7 @@ export function GridBoard({ slots, focusedIndex, movingFrom, onSlotClick, onMove
             data-testid={`slot-${i}`}
             draggable={!!entry}
             onDragStart={(e) => {
-              e.dataTransfer.setData(DND_TYPE, String(i));
-              e.dataTransfer.setData('text/plain', String(i));
+              e.dataTransfer.setData(SLOT_DRAG_TYPE, String(i));
               e.dataTransfer.effectAllowed = 'move';
               setDragFrom(i);
             }}
@@ -60,18 +62,21 @@ export function GridBoard({ slots, focusedIndex, movingFrom, onSlotClick, onMove
               setDragOver(null);
             }}
             onDragOver={(e) => {
-              if (dragFrom === null) return;
+              const fromList = e.dataTransfer.types.includes(ANIME_DRAG_TYPE);
+              const fromGrid = dragFrom !== null && dragFrom !== i && e.dataTransfer.types.includes(SLOT_DRAG_TYPE);
+              if (!fromList && !fromGrid) return;
               e.preventDefault();
-              e.dataTransfer.dropEffect = 'move';
-              if (dragOver !== i) setDragOver(i);
+              e.dataTransfer.dropEffect = fromList ? 'copy' : 'move';
+              setDragOver(i);
             }}
-            onDragLeave={() => setDragOver((d) => (d === i ? null : d))}
+            onDragLeave={(e) => {
+              if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+              setDragOver((d) => (d === i ? null : d));
+            }}
             onDrop={(e) => handleDrop(e, i)}
           >
             <button type="button" className="slot__main" aria-label={label} aria-pressed={i === focusedIndex} onClick={() => onSlotClick(i)}>
-              <span className="slot__index" aria-hidden>
-                {i + 1}
-              </span>
+              <span className="slot__category" aria-hidden>{SLOT_CATEGORIES[i]}</span>
               {entry ? (
                 <>
                   <Cover anime={entry.anime} variant="card" />

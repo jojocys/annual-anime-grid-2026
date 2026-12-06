@@ -2,7 +2,7 @@
   "name": "anime-grid-2026",
   "private": true,
   "version": "0.1.0",
-  "description": "2026 动画自选九宫格（纯前端 + 可替换数据访问层）",
+  "description": "2026年动画评选表",
   "type": "module",
   "scripts": {
     "dev": "vite",

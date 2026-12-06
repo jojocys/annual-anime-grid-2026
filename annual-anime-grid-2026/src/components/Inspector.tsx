@@ -1,4 +1,5 @@
 import type { SlotEntry } from '../domain/grid';
+import { SLOT_CATEGORIES } from '../domain/slotCategories';
 import { FORMAT_LABEL, premiereLabel } from '../domain/text';
 import { Cover } from './Cover';
 
@@ -18,7 +19,7 @@ export function Inspector({ index, entry, movingFrom, onReplace, onStartMove, on
     return (
       <div className="inspector inspector--moving" role="status">
         <p>
-          正在移动<b>第 {movingFrom + 1} 格</b>：点击目标格子即可交换位置（也可以直接拖拽格子）。
+          正在移动<b>「{SLOT_CATEGORIES[movingFrom]}」</b>：点击目标格子即可交换位置（也可以直接拖拽格子）。
         </p>
         <button type="button" className="btn btn--small" onClick={onCancelMove}>
           取消移动（Esc）
@@ -27,15 +28,7 @@ export function Inspector({ index, entry, movingFrom, onReplace, onStartMove, on
     );
   }
 
-  if (!entry) {
-    return (
-      <div className="inspector inspector--empty">
-        <p>
-          <b>第 {index + 1} 格</b>还空着 —— 在搜索列表中点选一部 2026 年作品放进来。
-        </p>
-      </div>
-    );
-  }
+  if (!entry) return null;
 
   const { anime } = entry;
   return (
@@ -45,7 +38,7 @@ export function Inspector({ index, entry, movingFrom, onReplace, onStartMove, on
       </div>
       <div className="inspector__body">
         <div className="inspector__head">
-          <span className="inspector__index">第 {index + 1} 格</span>
+          <span className="inspector__index">{SLOT_CATEGORIES[index]}</span>
           <h3 className="inspector__title">{anime.titleZh}</h3>
           {anime.titleOriginal !== anime.titleZh && <p className="inspector__orig">{anime.titleOriginal}</p>}
           <p className="inspector__meta">

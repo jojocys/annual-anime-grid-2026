@@ -76,7 +76,7 @@ export function ExportButton({ disabled, nickname, slots, className = 'btn btn--
         >
           <div className="dialog__body">
             <div className="dialog__stage">
-              <img className="dialog__img" src={preview.url} alt="九宫格图片预览" data-testid="export-preview" />
+              <img className="dialog__img" src={preview.url} alt="评选表图片预览" data-testid="export-preview" />
             </div>
             {(failed > 0 || missing > 0) && (
               <p className="dialog__notice" data-testid="export-cover-notice">

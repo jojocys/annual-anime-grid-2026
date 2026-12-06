@@ -1,12 +1,13 @@
 import type { ResolvedSlot } from '../data/api';
+import { GRID_COLUMNS, GRID_TITLE, LEGACY_SLOT_COUNT, SLOT_CATEGORIES } from '../domain/slotCategories';
 import { FORMAT_LABEL, hashString, formatPremiere } from '../domain/text';
 import { placeholderColors } from './palette';
 
 /**
- * 九宫格导出海报（原生 Canvas）。
+ * 年度动画评选表导出海报（原生 Canvas）。
  *
  * 版式：1080×1920 竖版（9:16，适合手机相册 / 社交平台），按 1.5 倍像素密度输出 1620×2880 PNG。
- * 米白纸张底 + 墨色大字标题 + 珊瑚色“2026”，三列海报卡片带序号章，底部墨色页脚。
+ * 米白纸张底 + 墨色大字标题 + 珊瑚色“2026”，四列海报卡片带类别标签，底部墨色页脚。
  *
  * 封面加载策略：
  *   - data:/blob:/同源地址直接加载；
@@ -28,12 +29,10 @@ const ACCENT = '#ff6b4a';
 const MUTED = 'rgba(29,27,46,.56)';
 
 const PAD_X = 64;
-const COLS = 3;
 const GAP_X = 30;
 const GAP_Y = 22;
 const GRID_TOP = 334;
-const CELL_W = (EXPORT_WIDTH - PAD_X * 2 - GAP_X * (COLS - 1)) / COLS;
-const COVER_H = Math.round((CELL_W * 4) / 3);
+const COVER_H = 268;
 const CAPTION_H = 88;
 const FOOTER_H = 70;
 const RADIUS = 16;
@@ -46,10 +45,13 @@ export interface Rect {
 }
 
 /** 第 i 格封面在导出图（逻辑坐标，1080 宽）中的位置；测试也用它来取样校验 */
-export function coverRect(i: number): Rect {
-  const col = i % COLS;
-  const row = Math.floor(i / COLS);
-  return { x: PAD_X + col * (CELL_W + GAP_X), y: GRID_TOP + row * (COVER_H + CAPTION_H + GAP_Y), w: CELL_W, h: COVER_H };
+export function coverRect(i: number, legacy = false): Rect {
+  const columns = legacy ? 3 : GRID_COLUMNS;
+  const column = i % columns;
+  const row = Math.floor(i / columns);
+  const width = (EXPORT_WIDTH - PAD_X * 2 - GAP_X * (columns - 1)) / columns;
+  const height = legacy ? Math.round((width * 4) / 3) : COVER_H;
+  return { x: PAD_X + column * (width + GAP_X), y: GRID_TOP + row * (height + CAPTION_H + GAP_Y), w: width, h: height };
 }
 
 /* ---------------- 封面加载 ---------------- */
@@ -217,8 +219,8 @@ function drawHeader(ctx: CanvasRenderingContext2D, nickname: string) {
   const maxW = EXPORT_WIDTH - PAD_X - x;
   ctx.fillStyle = INK;
   ctx.font = `800 54px ${FONT}`;
-  ctx.fillText(ellipsize(ctx, '年度动画', maxW), x, 196);
-  ctx.fillText(ellipsize(ctx, '九宫格', maxW), x, 262);
+  ctx.fillText(ellipsize(ctx, '年动画', maxW), x, 196);
+  ctx.fillText(ellipsize(ctx, '评选表', maxW), x, 262);
 
   // 分隔线 + 署名
   ctx.fillStyle = INK;
@@ -226,7 +228,7 @@ function drawHeader(ctx: CanvasRenderingContext2D, nickname: string) {
   const nick = nickname.trim();
   ctx.font = `600 24px ${FONT}`;
   ctx.textAlign = 'right';
-  const label = nick ? `by ${nick}` : '我的年度九部';
+  const label = nick ? `by ${nick}` : '我的年度评选';
   const labelText = ellipsize(ctx, label, EXPORT_WIDTH - PAD_X * 2 - 220);
   const labelW = ctx.measureText(labelText).width;
   // 署名背后衬一块纸色，压在分隔线上形成“标签”
@@ -255,7 +257,7 @@ function drawPlaceholder(ctx: CanvasRenderingContext2D, slot: ResolvedSlot, r: R
   }
   ctx.fillStyle = 'rgba(29,27,46,.88)';
   ctx.font = `800 34px ${FONT}`;
-  wrapLines(ctx, slot.anime.titleZh, r.w - 44, 4).forEach((l, i) => ctx.fillText(l, r.x + 22, r.y + 96 + i * 46));
+  wrapLines(ctx, slot.anime.titleZh, r.w - 44, 3).forEach((line, i) => ctx.fillText(line, r.x + 22, r.y + 96 + i * 40));
   ctx.fillStyle = 'rgba(29,27,46,.55)';
   ctx.font = `700 16px ${LATIN}`;
   ctx.letterSpacing = '4px';
@@ -270,8 +272,8 @@ function drawImageCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, r:
   ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, r.x, r.y, r.w, r.h);
 }
 
-function drawCell(ctx: CanvasRenderingContext2D, slot: ResolvedSlot, i: number, img: HTMLImageElement | null) {
-  const r = coverRect(i);
+function drawCell(ctx: CanvasRenderingContext2D, slot: ResolvedSlot, i: number, img: HTMLImageElement | null, legacy: boolean) {
+  const r = coverRect(i, legacy);
 
   // 卡片投影
   ctx.save();
@@ -295,27 +297,39 @@ function drawCell(ctx: CanvasRenderingContext2D, slot: ResolvedSlot, i: number, 
   roundRect(ctx, r.x + 0.75, r.y + 0.75, r.w - 1.5, r.h - 1.5, RADIUS);
   ctx.stroke();
 
-  // 序号章（压在左下角，跨出封面边缘）
-  const bx = r.x + 30;
-  const by = r.y + r.h;
-  ctx.fillStyle = ACCENT;
-  ctx.beginPath();
-  ctx.arc(bx, by, 25, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = PAPER;
-  ctx.lineWidth = 4;
-  ctx.stroke();
-  ctx.fillStyle = '#fff';
-  ctx.font = `800 22px ${LATIN}`;
-  ctx.textAlign = 'center';
-  ctx.fillText(String(i + 1).padStart(2, '0'), bx, by + 8);
-  ctx.textAlign = 'left';
+  if (legacy) {
+    const bx = r.x + 30;
+    const by = r.y + r.h;
+    ctx.fillStyle = ACCENT;
+    ctx.beginPath();
+    ctx.arc(bx, by, 25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = PAPER;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = `800 22px ${LATIN}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(String(i + 1).padStart(2, '0'), bx, by + 8);
+    ctx.textAlign = 'left';
+  } else {
+    ctx.save();
+    roundRect(ctx, r.x, r.y, r.w, r.h, RADIUS);
+    ctx.clip();
+    ctx.fillStyle = INK;
+    ctx.fillRect(r.x, r.y, r.w, 42);
+    ctx.fillStyle = PAPER;
+    ctx.font = `800 24px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(SLOT_CATEGORIES[i], r.x + r.w / 2, r.y + 30);
+    ctx.restore();
+  }
 
-  // 片名与首播信息
-  const tx = r.x + 62;
+  const titleInset = legacy ? 62 : 4;
+  const tx = r.x + titleInset;
   ctx.fillStyle = INK;
   ctx.font = `800 26px ${FONT}`;
-  ctx.fillText(ellipsize(ctx, slot.anime.titleZh, r.w - 62), tx, r.y + r.h + 38);
+  ctx.fillText(ellipsize(ctx, slot.anime.titleZh, r.w - titleInset - 4), tx, r.y + r.h + 38);
   ctx.fillStyle = MUTED;
   ctx.font = `500 18px ${FONT}`;
   const m = /^\d{4}-(\d{2})-(\d{2})/.exec(slot.anime.premiereDate);
@@ -325,18 +339,18 @@ function drawCell(ctx: CanvasRenderingContext2D, slot: ResolvedSlot, i: number, 
   ctx.fillRect(r.x + 4, r.y + r.h + 84, r.w - 8, 1.5);
 }
 
-function drawFooter(ctx: CanvasRenderingContext2D) {
+function drawFooter(ctx: CanvasRenderingContext2D, slotCount: number) {
   const y = EXPORT_HEIGHT - FOOTER_H;
   ctx.fillStyle = INK;
   ctx.fillRect(0, y, EXPORT_WIDTH, FOOTER_H);
-  // 九个小方块呼应九宫格
-  for (let k = 0; k < 9; k++) {
+  const columns = slotCount === LEGACY_SLOT_COUNT ? 3 : GRID_COLUMNS;
+  for (let k = 0; k < slotCount; k++) {
     ctx.fillStyle = k === 4 ? '#fff' : ACCENT;
-    ctx.fillRect(PAD_X + (k % 3) * 11, y + 19 + Math.floor(k / 3) * 11, 9, 9);
+    ctx.fillRect(PAD_X + (k % columns) * 11, y + 14 + Math.floor(k / columns) * 11, 9, 9);
   }
   ctx.fillStyle = PAPER;
   ctx.font = `700 22px ${FONT}`;
-  ctx.fillText('2026 动画自选九宫格', PAD_X + 50, y + 44);
+  ctx.fillText(GRID_TITLE, PAD_X + 50, y + 44);
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(244,239,230,.6)';
   ctx.font = `500 18px ${LATIN}`;
@@ -374,8 +388,9 @@ function paint(canvas: HTMLCanvasElement, input: ExportInput, images: (HTMLImage
   ctx.imageSmoothingQuality = 'high';
   drawBackground(ctx, hashString(input.slots.map((s) => s.anime.id).join('|')));
   drawHeader(ctx, input.nickname);
-  input.slots.forEach((slot, i) => drawCell(ctx, slot, i, images[i]));
-  drawFooter(ctx);
+  const legacy = input.slots.length === LEGACY_SLOT_COUNT;
+  input.slots.forEach((slot, i) => drawCell(ctx, slot, i, images[i], legacy));
+  drawFooter(ctx, input.slots.length);
 }
 
 function toBlob(canvas: HTMLCanvasElement): Promise<Blob> {
@@ -423,7 +438,7 @@ export async function renderGridImage(input: ExportInput, opts: ExportOptions = 
 
 export function exportFileName(nickname: string): string {
   const safe = nickname.trim().replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 20);
-  return `2026动画九宫格${safe ? '-' + safe : ''}.png`;
+  return `${GRID_TITLE}${safe ? '-' + safe : ''}.png`;
 }
 
 export function downloadBlob(blob: Blob, filename: string) {
