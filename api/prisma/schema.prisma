@@ -1,0 +1,844 @@
+// Prisma schema mirroring PROJECT.md §4.3
+// Includes all enums, FK relations, indexes for hot queries, soft-delete on UGC.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== Enums ====================
+
+enum WatchStatus {
+  wish
+  watching
+  watched
+  on_hold
+  dropped
+}
+
+enum Visibility {
+  public
+  friends
+  private
+}
+
+enum CharacterGender {
+  male
+  female
+  other
+  unknown
+}
+
+enum PollCandidateType {
+  subject
+  character
+  staff
+  text
+}
+
+enum PollMode {
+  single
+  multi
+  rank
+}
+
+enum PollResultVisibility {
+  after_vote
+  after_end
+  always
+}
+
+enum PollStatus {
+  pending
+  running
+  ended
+}
+
+enum SeasonName {
+  spring
+  summer
+  autumn
+  winter
+}
+
+enum Locale {
+  zh_CN @map("zh-CN")
+  zh_TW @map("zh-TW")
+  ja
+  en
+}
+
+enum AnimeKind {
+  TV
+  Movie
+  OVA
+  WEB
+  Special
+}
+
+enum FriendshipStatus {
+  pending
+  accepted
+  blocked
+}
+
+enum NotificationType {
+  friend_request
+  comment_reply
+  liked
+  dm
+  bangumi_sync
+  friend_update
+  new_episode
+  new_discussion
+  system
+}
+
+enum ImportJobStatus {
+  pending
+  running
+  succeeded
+  failed
+  cancelled
+}
+
+enum ReportTargetType {
+  comment
+  review
+  poll
+  user
+  message
+}
+
+enum ReportStatus {
+  open
+  resolved
+  dismissed
+}
+
+enum AdminRole {
+  admin
+  moderator
+}
+
+enum Recommendation {
+  like
+  recommend
+  not_recommend
+}
+
+// ==================== Identity ====================
+
+model User {
+  id                  String     @id @default(cuid())
+  email               String     @unique
+  email_verified_at   DateTime?
+  password_hash       String
+  nickname            String     @unique
+  avatar              String?
+  bio                 String?    @db.VarChar(280)
+  region              String?
+  birthday            DateTime?  @db.Date
+  locale              Locale     @default(zh_CN)
+  timezone            String     @default("Asia/Shanghai")
+  default_visibility  Visibility @default(public)
+  // per-dimension privacy overrides (§2.2.3)
+  privacy_overrides   Json       @default("{}")
+  bangumi_uid         String?    @unique
+  level               Int        @default(0)        // for poll-creator gating
+  is_admin            Boolean    @default(false)
+  admin_role          AdminRole?
+  banned_until        DateTime?
+  deleted_at          DateTime?
+  created_at          DateTime   @default(now())
+  updated_at          DateTime   @updatedAt
+
+  bangumi_account     BangumiAccount?
+  auth_accounts       AuthAccount[]
+  refresh_tokens      RefreshToken[]
+  records             UserAnimeRecord[]
+  reviews             UserAnimeReview[]
+  grids               ShowcaseGrid[]
+  character_votes     CharacterVote[]
+  polls_created       Poll[]            @relation("PollCreator")
+  poll_votes          PollVote[]
+  notifications       Notification[]
+  comments            SubjectComment[]
+  reports_filed       Report[]          @relation("ReportFiler")
+  reports_against     Report[]          @relation("ReportTargetUser")
+  friendships_a       Friendship[]      @relation("FriendshipA")
+  friendships_b       Friendship[]      @relation("FriendshipB")
+  conversation_members ConversationMember[]
+  messages            Message[]
+  import_jobs         ImportJob[]
+  audit_logs          AuditLog[]
+  comment_likes       CommentLike[]
+  subscription_pref   SubscriptionPreference?
+  stats               UserStatsSnapshot?
+
+  @@index([deleted_at])
+  @@index([nickname])
+}
+
+model AuthAccount {
+  id            String   @id @default(cuid())
+  user_id       String
+  provider      String   // github | google | apple | bangumi
+  provider_uid  String
+  scope         String?
+  created_at    DateTime @default(now())
+  user          User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([provider, provider_uid])
+  @@index([user_id])
+}
+
+model RefreshToken {
+  id           String    @id @default(cuid())
+  user_id      String
+  token_hash   String    @unique             // hashed (sha256) — never store raw
+  family_id    String                        // rotation family
+  user_agent   String?
+  ip           String?
+  expires_at   DateTime
+  revoked_at   DateTime?
+  replaced_by  String?                       // refresh token id that replaced this
+  created_at   DateTime  @default(now())
+  user         User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([family_id])
+  @@index([expires_at])
+}
+
+model BangumiAccount {
+  user_id              String   @id
+  bangumi_uid          String   @unique
+  access_token_enc     Bytes    // AES-256-GCM ciphertext
+  access_token_iv      Bytes
+  access_token_tag     Bytes
+  refresh_token_enc    Bytes
+  refresh_token_iv     Bytes
+  refresh_token_tag    Bytes
+  expires_at           DateTime
+  scope                String?
+  sync_freq            String   @default("daily")   // off | daily | weekly
+  last_synced_at       DateTime?
+  last_sync_error      String?
+  created_at           DateTime @default(now())
+  updated_at           DateTime @updatedAt
+  user                 User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+// ==================== Catalog (cached from Bangumi) ====================
+
+model AnimeSubject {
+  id                Int        @id                 // = bangumi subject id
+  kind              AnimeKind
+  name              String
+  name_cn           String?
+  name_en           String?
+  summary_zh_cn     String?
+  summary_zh_tw     String?
+  summary_ja        String?
+  summary_en        String?
+  cover             String?
+  air_date          DateTime?  @db.Date
+  air_weekday       Int?
+  air_time_jst      String?
+  episodes          Int?
+  duration_min      Int?
+  original_work     String?
+  bangumi_score     Float?
+  bangumi_voters    Int?
+  bangumi_rank      Int?
+  site_score        Float?     // recomputed by stats job
+  site_voters       Int?
+  favorites         Int?
+  cached_at         DateTime   @default(now())
+  // Full /v0/subjects/:id detail sync. NULL = only partial data (calendar / collection import).
+  synced_at             DateTime?
+  characters_synced_at  DateTime?
+  updated_at        DateTime   @updatedAt
+
+  aliases           SubjectAlias[]
+  tags              SubjectTag[]
+  studios           SubjectStudio[]
+  staff             SubjectStaff[]
+  characters        SubjectCharacter[]
+  records           UserAnimeRecord[]
+  reviews           UserAnimeReview[]
+  comments          SubjectComment[]
+  broadcasts        AnimeBroadcast[]
+  episodes_list     AnimeEpisode[]
+
+  @@index([air_date])
+  @@index([air_weekday])
+  @@index([site_score(sort: Desc)])
+  @@index([bangumi_score(sort: Desc)])
+  @@index([bangumi_rank])
+}
+
+model SubjectAlias {
+  id          Int          @id @default(autoincrement())
+  subject_id  Int
+  lang        String
+  alias       String
+  subject     AnimeSubject @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+
+  @@index([subject_id])
+}
+
+model SubjectTag {
+  id          Int          @id @default(autoincrement())
+  subject_id  Int
+  tag_key     String       // canonical key
+  weight      Int          @default(0)
+  subject     AnimeSubject @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+
+  @@unique([subject_id, tag_key])
+  @@index([tag_key])
+}
+
+model TagI18n {
+  key     String  @id        // canonical key, e.g. "drama"
+  zh_CN   String
+  zh_TW   String
+  ja      String
+  en      String
+}
+
+model SubjectStudio {
+  id          Int          @id @default(autoincrement())
+  subject_id  Int
+  studio      String
+  subject     AnimeSubject @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+
+  @@index([studio])
+  @@index([subject_id])
+}
+
+model SubjectStaff {
+  id          Int          @id @default(autoincrement())
+  subject_id  Int
+  name        String
+  role        String       // 监督 / 系列构成 / 脚本 / etc
+  subject     AnimeSubject @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+
+  @@index([subject_id])
+  @@index([name])
+}
+
+model AnimeSeason {
+  id         String       @id                  // e.g. "2026-spring"
+  year       Int
+  season     SeasonName
+  starts_at  DateTime
+  ends_at    DateTime
+  broadcasts AnimeBroadcast[]
+
+  @@unique([year, season])
+}
+
+model AnimeBroadcast {
+  id          Int          @id @default(autoincrement())
+  subject_id  Int
+  season_id   String
+  weekday     Int          // 1..7
+  time_jst    String?      // HH:mm — may be null when broadcast time isn't published yet
+  status      String       @default("scheduled")
+  subject     AnimeSubject @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+  season      AnimeSeason  @relation(fields: [season_id], references: [id], onDelete: Cascade)
+
+  @@unique([subject_id, season_id])
+  @@index([season_id])
+}
+
+model AnimeEpisode {
+  id          Int          @id @default(autoincrement())
+  subject_id  Int
+  number      Int
+  title       String?
+  air_at      DateTime?
+  subject     AnimeSubject @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+
+  episode_comments EpisodeComment[]
+
+  @@unique([subject_id, number])
+  @@index([air_at])
+}
+
+model Character {
+  id              Int               @id        // = bangumi person/character id
+  name            String
+  name_cn         String?
+  name_en         String?
+  gender          CharacterGender   @default(unknown)
+  image           String?
+  summary_zh_cn   String?
+  summary_ja      String?
+  summary_en      String?
+  cv              String[]
+  votes_total     Int               @default(0)
+  bangumi_collects Int?
+  cached_at       DateTime          @default(now())
+  // Full /v0/characters/:id detail sync (gender, summary, collects). NULL = list-only data.
+  synced_at       DateTime?
+  updated_at      DateTime          @updatedAt
+
+  subjects        SubjectCharacter[]
+  votes           CharacterVote[]
+
+  @@index([gender])
+  @@index([bangumi_collects(sort: Desc)])
+}
+
+model SubjectCharacter {
+  subject_id   Int
+  character_id Int
+  role         String           // 主役 / 配役 / etc
+  subject      AnimeSubject     @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+  character    Character        @relation(fields: [character_id], references: [id], onDelete: Cascade)
+
+  @@id([subject_id, character_id])
+  @@index([character_id])
+}
+
+// ==================== Personal records ====================
+
+model UserAnimeRecord {
+  id              String         @id @default(cuid())
+  user_id         String
+  subject_id      Int
+  status          WatchStatus
+  rating          Float?         // 1..10 in 0.5 steps
+  progress        Int            @default(0)   // current episode
+  visibility      Visibility     @default(public)
+  tags            String[]
+  started_at      DateTime?
+  finished_at     DateTime?
+  rewatch_count   Int            @default(0)
+  recommend       Recommendation?
+  source          String         @default("manual")
+  created_at      DateTime       @default(now())
+  updated_at      DateTime       @updatedAt
+  user            User           @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  subject         AnimeSubject   @relation(fields: [subject_id], references: [id])
+
+  @@unique([user_id, subject_id])
+  @@index([user_id, status])
+  @@index([subject_id])
+  @@index([visibility])
+}
+
+model UserAnimeReview {
+  id              String       @id @default(cuid())
+  user_id         String
+  subject_id      Int
+  rating          Float?
+  content         String       @db.VarChar(280)
+  lang            Locale
+  visibility      Visibility   @default(public)
+  spoiler         Boolean      @default(false)
+  created_at      DateTime     @default(now())
+  updated_at      DateTime     @updatedAt
+  deleted_at      DateTime?
+  user            User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  subject         AnimeSubject @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, subject_id])
+  @@index([subject_id, created_at])
+  @@index([deleted_at])
+}
+
+model ShowcaseGrid {
+  id                    String       @id @default(cuid())
+  user_id               String
+  position              Int          // 0..8
+  template_key          String
+  custom_title          String?
+  description_zh_cn     String?
+  description_ja        String?
+  description_en        String?
+  visibility            Visibility   @default(public)
+  contribute_to_public  Boolean      @default(false)
+  created_at            DateTime     @default(now())
+  updated_at            DateTime     @updatedAt
+  user                  User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  items                 ShowcaseGridItem[]
+
+  @@unique([user_id, position])
+  @@index([user_id])
+  @@index([template_key, visibility, contribute_to_public])
+}
+
+model ShowcaseGridItem {
+  id           String       @id @default(cuid())
+  grid_id      String
+  ref_type     String       // "subject" | "character"
+  ref_id       Int
+  reason       String?      @db.VarChar(100)
+  order        Int
+  grid         ShowcaseGrid @relation(fields: [grid_id], references: [id], onDelete: Cascade)
+
+  @@index([grid_id])
+  @@index([ref_type, ref_id])
+}
+
+// Annual editor catalog entries verified through Bangumi search.
+model AnnualAnimeGridSubject {
+  id             Int      @id // Bangumi subject ID
+  title_zh       String
+  title_original String
+  cover_url      String?
+  premiere_date  DateTime? @db.Date
+  premiere_month Int?
+  format         String
+  aliases        String[] @default([])
+  popularity     Int      @default(0)
+  listed         Boolean  @default(false)
+}
+
+model AnnualAnimeGrid {
+  id         String   @id @default(uuid()) @db.Uuid
+  is_share   Boolean  @default(false)
+  nickname   String   @db.VarChar(20)
+  slots      Json     // Ordered snapshot of 9 slots. Draft slots may be null.
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+}
+
+// ==================== Polls & votes ====================
+
+model Poll {
+  id                  String              @id @default(cuid())
+  creator_id          String
+  title_i18n          Json                // { "zh-CN": "...", "ja": "..." }
+  description_i18n    Json?
+  candidate_type      PollCandidateType
+  mode                PollMode
+  multi_max           Int?
+  starts_at           DateTime
+  ends_at             DateTime
+  visibility          Visibility          @default(public)
+  result_visibility   PollResultVisibility @default(after_vote)
+  status              PollStatus          @default(pending)
+  is_official         Boolean             @default(false)
+  total_votes         Int                 @default(0)
+  min_user_level      Int                 @default(0)
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+  deleted_at          DateTime?
+  creator             User                @relation("PollCreator", fields: [creator_id], references: [id], onDelete: Cascade)
+  options             PollOption[]
+  votes               PollVote[]
+
+  @@index([status, ends_at])
+  @@index([creator_id])
+  @@index([is_official])
+  @@index([deleted_at])
+}
+
+model PollOption {
+  id        String  @id @default(cuid())
+  poll_id   String
+  ref_type  String?
+  ref_id    Int?
+  label     String
+  image_url String?
+  order     Int
+  votes     Int     @default(0)
+  poll      Poll    @relation(fields: [poll_id], references: [id], onDelete: Cascade)
+
+  @@index([poll_id])
+}
+
+model PollVote {
+  id           String   @id @default(cuid())
+  poll_id      String
+  user_id      String
+  option_ids   String[]                       // for multi/rank
+  rank_order   Int[]                          // for rank mode
+  ip_hash      String                         // sha256(ip+pepper)
+  device_hash  String                         // sha256(ua+screen+pepper)
+  created_at   DateTime @default(now())
+  poll         Poll     @relation(fields: [poll_id], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([poll_id, user_id])
+  @@index([poll_id])
+  @@index([ip_hash])
+  @@index([device_hash])
+}
+
+model CharacterVote {
+  id            String    @id @default(cuid())
+  user_id       String
+  character_id  Int
+  period        String                            // "month-2026-05" | "season-2026-spring" | "year-2026"
+  ip_hash       String
+  device_hash   String
+  created_at    DateTime  @default(now())
+  user          User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  character     Character @relation(fields: [character_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, period])                    // one vote per period per user
+  @@index([character_id, period])
+}
+
+model CharacterVoteSnapshot {
+  id           Int      @id @default(autoincrement())
+  period       String
+  gender       CharacterGender
+  character_id Int
+  votes        Int
+  rank         Int
+  computed_at  DateTime @default(now())
+
+  @@unique([period, gender, character_id])
+  @@index([period, gender, rank])
+}
+
+model AnimeRankingSnapshot {
+  id            Int      @id @default(autoincrement())
+  period        String
+  metric        String   // score | popular | favorites
+  subject_id    Int
+  rank          Int
+  value         Float
+  voters        Int?
+  computed_at   DateTime @default(now())
+
+  @@unique([period, metric, subject_id])
+  @@index([period, metric, rank])
+}
+
+model GridAggregateSnapshot {
+  id           Int      @id @default(autoincrement())
+  template_key String
+  custom_title String?
+  ref_type     String
+  ref_id       Int
+  count        Int
+  rank         Int
+  computed_at  DateTime @default(now())
+
+  @@unique([template_key, custom_title, ref_type, ref_id])
+  @@index([template_key, rank])
+}
+
+// ==================== Comments / Discussions ====================
+
+model SubjectComment {
+  id            String       @id @default(cuid())
+  subject_id    Int
+  user_id       String
+  parent_id     String?
+  body          String
+  spoiler       Boolean      @default(false)
+  lang          Locale
+  likes         Int          @default(0)
+  reply_count   Int          @default(0)
+  created_at    DateTime     @default(now())
+  updated_at    DateTime     @updatedAt
+  deleted_at    DateTime?
+  subject       AnimeSubject @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+  user          User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  parent        SubjectComment? @relation("CommentReplies", fields: [parent_id], references: [id])
+  replies       SubjectComment[] @relation("CommentReplies")
+  likes_log     CommentLike[]
+
+  @@index([subject_id, created_at])
+  @@index([parent_id])
+  @@index([deleted_at])
+}
+
+model EpisodeComment {
+  id            String       @id @default(cuid())
+  episode_id    Int
+  user_id       String
+  body          String
+  spoiler       Boolean      @default(true)        // default true on per-episode
+  lang          Locale
+  likes         Int          @default(0)
+  created_at    DateTime     @default(now())
+  episode       AnimeEpisode @relation(fields: [episode_id], references: [id], onDelete: Cascade)
+
+  @@index([episode_id, created_at])
+}
+
+model CommentLike {
+  comment_id String
+  user_id    String
+  created_at DateTime @default(now())
+  comment    SubjectComment @relation(fields: [comment_id], references: [id], onDelete: Cascade)
+  user       User           @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([comment_id, user_id])
+}
+
+// ==================== Friends / Conversations / Messages ====================
+
+model Friendship {
+  user_id     String
+  friend_id   String
+  status      FriendshipStatus @default(pending)
+  remark      String?
+  blocked_by  String?            // who initiated the block
+  created_at  DateTime           @default(now())
+  updated_at  DateTime           @updatedAt
+  user        User               @relation("FriendshipA", fields: [user_id], references: [id], onDelete: Cascade)
+  friend      User               @relation("FriendshipB", fields: [friend_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, friend_id])
+  @@index([friend_id])
+  @@index([status])
+}
+
+model Conversation {
+  id           String                @id @default(cuid())
+  is_group     Boolean               @default(false)
+  name         String?
+  created_at   DateTime              @default(now())
+  updated_at   DateTime              @updatedAt
+  members      ConversationMember[]
+  messages     Message[]
+}
+
+model ConversationMember {
+  conversation_id String
+  user_id         String
+  joined_at       DateTime     @default(now())
+  last_read_at    DateTime?
+  muted           Boolean      @default(false)
+  conversation    Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([conversation_id, user_id])
+  @@index([user_id])
+}
+
+model Message {
+  id              String        @id @default(cuid())
+  conversation_id String
+  author_id       String
+  body            String
+  created_at      DateTime      @default(now())
+  read_at         DateTime?
+  recalled_at     DateTime?
+  conversation    Conversation  @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  author          User          @relation(fields: [author_id], references: [id], onDelete: Cascade)
+
+  @@index([conversation_id, created_at])
+}
+
+// ==================== Notifications ====================
+
+model Notification {
+  id          String           @id @default(cuid())
+  user_id     String
+  type        NotificationType
+  payload     Json
+  read_at     DateTime?
+  created_at  DateTime         @default(now())
+  user        User             @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, read_at])
+  @@index([user_id, created_at])
+}
+
+model SubscriptionPreference {
+  user_id            String  @id
+  // per channel x category JSON, e.g. { "comment_reply": { site: true, mail: false, push: false } }
+  preferences        Json    @default("{}")
+  user               User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+// ==================== Reports / Moderation ====================
+
+model Report {
+  id            String           @id @default(cuid())
+  filer_id      String
+  target_type   ReportTargetType
+  target_id     String
+  target_user_id String?
+  reason        String
+  details       String?
+  status        ReportStatus     @default(open)
+  resolved_by   String?
+  resolved_at   DateTime?
+  created_at    DateTime         @default(now())
+  filer         User             @relation("ReportFiler", fields: [filer_id], references: [id], onDelete: Cascade)
+  target_user   User?            @relation("ReportTargetUser", fields: [target_user_id], references: [id])
+
+  @@index([status])
+  @@index([target_type, target_id])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actor_id    String?
+  action      String
+  target      String?
+  meta        Json?
+  ip          String?
+  created_at  DateTime @default(now())
+  actor       User?    @relation(fields: [actor_id], references: [id])
+
+  @@index([actor_id])
+  @@index([action])
+}
+
+// ==================== Import jobs ====================
+
+model ImportJob {
+  id           String          @id @default(cuid())
+  user_id      String
+  status       ImportJobStatus @default(pending)
+  total        Int             @default(0)
+  processed    Int             @default(0)
+  errors       Int             @default(0)
+  started_at   DateTime?
+  finished_at  DateTime?
+  error_log    Json?
+  created_at   DateTime        @default(now())
+  user         User            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  items        ImportJobItem[]
+
+  @@index([user_id])
+  @@index([status])
+}
+
+model ImportJobItem {
+  id          String      @id @default(cuid())
+  job_id      String
+  subject_id  Int
+  ok          Boolean
+  message     String?
+  created_at  DateTime    @default(now())
+  job         ImportJob   @relation(fields: [job_id], references: [id], onDelete: Cascade)
+
+  @@index([job_id])
+}
+
+// ==================== Stats ====================
+
+model UserStatsSnapshot {
+  user_id      String   @id
+  total_watched Int
+  total_ep     Int
+  total_min    Int
+  avg_score    Float
+  median_score Float
+  std_score    Float
+  by_tag       Json
+  by_studio    Json
+  by_year      Json
+  yearly_heat  Json     // 12x31
+  computed_at  DateTime @default(now())
+  user         User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
