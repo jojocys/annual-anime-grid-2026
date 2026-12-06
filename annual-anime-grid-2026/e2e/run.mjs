@@ -77,6 +77,8 @@ try {
   assert.equal(await first.locator('img').count(), 1);
   await first.click();
   assert.equal(await slotTitle(page, 0), '星屑邮便局');
+  assert.equal(await firstSlot.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.getByTestId('slot-1').locator('.slot__main').getAttribute('aria-pressed'), 'false');
   assert.equal(await firstSlot.evaluate((slot) => getComputedStyle(slot).backgroundImage), 'none');
   log('按原名搜索「郵便局」，结果含中文名/原名/封面/首播日期，放入第 1 格');
 
@@ -97,7 +99,10 @@ try {
   await search(page, '猫町');
   await pick(page, '猫町食堂');
   assert.equal(await slotTitle(page, 1), '猫町食堂');
-  log('按中文名搜索并自动放入下一个空位（第 2 格）');
+  assert.equal(await page.getByTestId('slot-1').locator('.slot__main').getAttribute('aria-pressed'), 'true');
+  await pick(page, '猫町食堂');
+  assert.equal(await page.getByTestId('slot-2').locator('.slot__title').count(), 0);
+  log('按中文名选择作品后停留在选中的格子');
 
   await search(page, '完全不存在的作品');
   await page.getByTestId('search-empty').waitFor();
@@ -113,12 +118,15 @@ try {
   await toggleFault(page, '搜索失败', false);
   await page.getByTestId('search-error').getByRole('button', { name: '重试' }).click();
   await page.locator('.result', { hasText: '冰海纪行' }).waitFor();
+  await page.getByTestId('slot-2').locator('.slot__main').click();
   await pick(page, '冰海纪行');
   log('搜索网络失败：错误提示 + 关键词保留，点“重试”后成功');
 
   await search(page, '时间裁缝');
+  await page.getByTestId('slot-3').locator('.slot__main').click();
   await pick(page, '时间裁缝');
   await search(page, 'hakugei');
+  await page.getByTestId('slot-4').locator('.slot__main').click();
   await pick(page, '白鲸之歌');
   await page.waitForFunction(() => document.querySelectorAll('.board [data-testid="cover-placeholder"]').length === 2);
   log('封面缺失（null）与封面地址失效（404）均显示占位封面');

@@ -49,21 +49,20 @@ export function Editor() {
 
   const undoAction = { label: '撤销', onClick: ed.undo };
 
-  const placeAnime = (anime: Anime, idx: number, advance: boolean) => {
+  const placeAnime = (anime: Anime, idx: number) => {
     const prev = grid.slots[idx];
     const next = applyAction(grid, { type: 'place', index: idx, anime });
     if (next === grid) return;
     ed.place(idx, anime);
     setMovingFrom(null);
     if (prev) toast(`「${SLOT_CATEGORIES[idx]}」已替换为《${anime.titleZh}》`, { action: undoAction });
-    const nextFocus = advance ? nextEmptyIndex(next, idx) : idx;
-    setFocused(nextFocus === -1 ? idx : nextFocus);
+    setFocused(idx);
   };
 
   const handleAnimeDrop = (animeId: string, to: number) => {
     const anime = draggedAnime.current;
     draggedAnime.current = null;
-    if (anime?.id === animeId) placeAnime(anime, to, false);
+    if (anime?.id === animeId) placeAnime(anime, to);
   };
 
   const handleRemove = (i: number) => {
@@ -224,7 +223,7 @@ export function Editor() {
 
       <aside className="editor__side">
         <SearchPanel
-          onPick={(anime) => placeAnime(anime, focused, true)}
+          onPick={(anime) => placeAnime(anime, focused)}
           onDragAnime={(anime) => { draggedAnime.current = anime; }}
           inputRef={searchInputRef}
         />
