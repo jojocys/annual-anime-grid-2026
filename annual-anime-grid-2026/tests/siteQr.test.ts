@@ -39,10 +39,10 @@ describe('share image entry', () => {
     // 卡片底边与分隔线底边齐平，卡片与网格之间留有间距
     expect(QR_CARD.y + QR_CARD.h).toBe(RULE_Y + 4);
     expect(QR_CARD.y + QR_CARD.h).toBeLessThan(coverRect(0).y - 24);
-    // 二维码（含 4 模块静区）完整位于卡片标题条之下、卡片之内
+    // 二维码和静区完整位于卡片内，并与其顶边留有间距
     expect(SITE_QR_RECT.x).toBeGreaterThanOrEqual(QR_CARD.x);
     expect(SITE_QR_RECT.x + SITE_QR_RECT.size).toBeLessThanOrEqual(QR_CARD.x + QR_CARD.w);
-    expect(SITE_QR_RECT.y).toBeGreaterThanOrEqual(QR_CARD.y + 42);
+    expect(SITE_QR_RECT.y).toBe(QR_CARD.y + 16);
     expect(SITE_QR_RECT.y + SITE_QR_RECT.size).toBeLessThan(QR_CARD.y + QR_CARD.h);
   });
 

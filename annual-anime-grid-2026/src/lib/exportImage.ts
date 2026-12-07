@@ -38,7 +38,7 @@ const COVER_H = 268;
 const CAPTION_H = 88;
 const FOOTER_H = 70;
 const RADIUS = 16;
-const BAND_H = 42;
+const QR_CARD_TOP_PADDING = 16;
 
 export interface Rect {
   x: number;
@@ -49,12 +49,17 @@ export interface Rect {
 
 /**
  * 页眉按网格分成“3 列 + 1 列”：左侧三列放大标题与署名分隔线，第 4 列单独放扫码卡片。
- * 卡片与 4×4 网格第 4 列同宽同位（右缘也与旧 3×3 网格对齐），顶边与眉题字顶齐平、底边与分隔线底边齐平；
- * 内部自上而下为标题条、二维码（含白色静区）、网址。
+ * 卡片与 4×4 网格第 4 列同宽同位，右缘也与旧 3×3 网格对齐。
+ * 卡片底边与分隔线底边齐平，内部放置二维码及网址。
  */
 export const QR_CARD: Rect = (() => {
   const w = (EXPORT_WIDTH - PAD_X * 2 - GAP_X * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
-  return { x: EXPORT_WIDTH - PAD_X - w, y: SITE_QR_RECT.y - BAND_H, w, h: BAND_H + SITE_QR_RECT.size + 30 };
+  return {
+    x: EXPORT_WIDTH - PAD_X - w,
+    y: SITE_QR_RECT.y - QR_CARD_TOP_PADDING,
+    w,
+    h: QR_CARD_TOP_PADDING + SITE_QR_RECT.size + 30,
+  };
 })();
 /** 页眉分隔线（4px 墨线）顶边，止于第 3 列右缘 */
 export const RULE_Y = QR_CARD.y + QR_CARD.h - 4;
@@ -220,8 +225,7 @@ function drawHeader(ctx: CanvasRenderingContext2D, nickname: string) {
   ctx.fillStyle = MUTED;
   ctx.font = `600 20px ${LATIN}`;
   ctx.letterSpacing = '6px';
-  // 眉题字顶与扫码卡片顶边齐平
-  ctx.fillText('MY ANIME OF THE YEAR', PAD_X, QR_CARD.y + 14);
+  ctx.fillText('MY ANIME OF THE YEAR', PAD_X, 92);
   ctx.letterSpacing = '0px';
 
   // “2026”：墨色错位投影 + 珊瑚色正文
@@ -243,7 +247,7 @@ function drawHeader(ctx: CanvasRenderingContext2D, nickname: string) {
   drawSignatureRule(ctx, nickname);
 }
 
-/** 扫码卡片：圆角、投影、描边与网格卡片一致；标题条与网格类别条同高同色，二维码四周保留白色静区 */
+/** 扫码卡片，与封面卡片共用圆角和投影样式，二维码四周保留白色静区。 */
 function drawQrCard(ctx: CanvasRenderingContext2D) {
   const { x, y, w, h } = QR_CARD;
   ctx.save();
@@ -254,25 +258,15 @@ function drawQrCard(ctx: CanvasRenderingContext2D) {
   roundRect(ctx, x, y, w, h, RADIUS);
   ctx.fill();
   ctx.restore();
-  ctx.save();
-  roundRect(ctx, x, y, w, h, RADIUS);
-  ctx.clip();
-  ctx.fillStyle = INK;
-  ctx.fillRect(x, y, w, BAND_H);
-  ctx.restore();
   ctx.strokeStyle = 'rgba(29,27,46,.12)';
   ctx.lineWidth = 1.5;
   roundRect(ctx, x + 0.75, y + 0.75, w - 1.5, h - 1.5, RADIUS);
   ctx.stroke();
 
-  ctx.textAlign = 'center';
-  ctx.fillStyle = PAPER;
-  ctx.font = `800 22px ${FONT}`;
-  ctx.fillText('扫码制作评选表', x + w / 2, y + 29);
-
   drawSiteQr(ctx);
 
   // 网址：放在二维码静区之外，扫不了时也能手动输入
+  ctx.textAlign = 'center';
   ctx.fillStyle = MUTED;
   ctx.font = `600 15px ${LATIN}`;
   ctx.letterSpacing = '1px';
