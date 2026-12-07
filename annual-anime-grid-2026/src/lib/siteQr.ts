@@ -2,7 +2,11 @@ import QRCode from 'qrcode';
 
 /** Always opens a fresh ballot on the public site, never the exported snapshot. */
 export const SITE_BALLOT_URL = 'https://nsg.itsmygo.net/?new=1';
-export const SITE_QR_RECT = { x: 832, y: 80, size: 184 };
+/**
+ * Logical (1080-wide) placement inside the export poster's QR card. 148 = 37 modules (29 + 2×4 quiet zone) × 4,
+ * so each module lands on exactly 6 device pixels at the 1.5× export scale; x/y are even for the same reason.
+ */
+export const SITE_QR_RECT = { x: 834, y: 120, size: 148 };
 
 const qr = QRCode.create(SITE_BALLOT_URL, { errorCorrectionLevel: 'Q' });
 

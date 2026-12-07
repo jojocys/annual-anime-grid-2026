@@ -2,13 +2,14 @@ import type { ResolvedSlot } from '../data/api';
 import { GRID_COLUMNS, GRID_TITLE, LEGACY_SLOT_COUNT, SLOT_CATEGORIES } from '../domain/slotCategories';
 import { FORMAT_LABEL, hashString, formatPremiere } from '../domain/text';
 import { placeholderColors } from './palette';
-import { drawSiteQr, SITE_QR_RECT } from './siteQr';
+import { drawSiteQr, SITE_BALLOT_URL, SITE_QR_RECT } from './siteQr';
 
 /**
  * 年度动画评选表导出海报（原生 Canvas）。
  *
  * 版式：1080×1920 竖版（9:16，适合手机相册 / 社交平台），按 1.5 倍像素密度输出 1620×2880 PNG。
- * 米白纸张底 + 墨色大字标题 + 珊瑚色“2026”，四列海报卡片带类别标签，底部墨色页脚。
+ * 米白纸张底 + 墨色大字标题 + 珊瑚色“2026”，右上扫码卡片对齐网格末列，署名引出分隔线；
+ * 四列海报卡片带类别标签，底部墨色纯文字页脚。
  *
  * 封面加载策略：
  *   - data:/blob:/同源地址直接加载；
@@ -37,6 +38,7 @@ const COVER_H = 268;
 const CAPTION_H = 88;
 const FOOTER_H = 70;
 const RADIUS = 16;
+const BAND_H = 42;
 
 export interface Rect {
   x: number;
@@ -44,6 +46,19 @@ export interface Rect {
   w: number;
   h: number;
 }
+
+/**
+ * 页眉按网格分成“3 列 + 1 列”：左侧三列放大标题与署名分隔线，第 4 列单独放扫码卡片。
+ * 卡片与 4×4 网格第 4 列同宽同位（右缘也与旧 3×3 网格对齐），顶边与眉题字顶齐平、底边与分隔线底边齐平；
+ * 内部自上而下为标题条、二维码（含白色静区）、网址。
+ */
+export const QR_CARD: Rect = (() => {
+  const w = (EXPORT_WIDTH - PAD_X * 2 - GAP_X * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
+  return { x: EXPORT_WIDTH - PAD_X - w, y: SITE_QR_RECT.y - BAND_H, w, h: BAND_H + SITE_QR_RECT.size + 30 };
+})();
+/** 页眉分隔线（4px 墨线）顶边，止于第 3 列右缘 */
+export const RULE_Y = QR_CARD.y + QR_CARD.h - 4;
+const RULE_END = QR_CARD.x - GAP_X;
 
 /** 第 i 格封面在导出图（逻辑坐标，1080 宽）中的位置；测试也用它来取样校验 */
 export function coverRect(i: number, legacy = false): Rect {
@@ -205,45 +220,94 @@ function drawHeader(ctx: CanvasRenderingContext2D, nickname: string) {
   ctx.fillStyle = MUTED;
   ctx.font = `600 20px ${LATIN}`;
   ctx.letterSpacing = '6px';
-  ctx.fillText('MY ANIME OF THE YEAR', PAD_X, 104);
+  // 眉题字顶与扫码卡片顶边齐平
+  ctx.fillText('MY ANIME OF THE YEAR', PAD_X, QR_CARD.y + 14);
   ctx.letterSpacing = '0px';
 
   // “2026”：墨色错位投影 + 珊瑚色正文
   ctx.font = `900 172px ${LATIN}`;
   ctx.fillStyle = INK;
-  ctx.fillText('2026', PAD_X + 7, 268 + 7);
+  ctx.fillText('2026', PAD_X + 7, 256 + 7);
   ctx.fillStyle = ACCENT;
-  ctx.fillText('2026', PAD_X, 268);
+  ctx.fillText('2026', PAD_X, 256);
   const yearW = ctx.measureText('2026').width;
 
   const x = PAD_X + yearW + 34;
-  const maxW = SITE_QR_RECT.x - 24 - x;
+  const maxW = QR_CARD.x - GAP_X - x;
   ctx.fillStyle = INK;
   ctx.font = `800 54px ${FONT}`;
-  ctx.fillText(ellipsize(ctx, '年动画', maxW), x, 196);
-  ctx.fillText(ellipsize(ctx, '评选表', maxW), x, 262);
+  ctx.fillText(ellipsize(ctx, '年动画', maxW), x, 184);
+  ctx.fillText(ellipsize(ctx, '评选表', maxW), x, 250);
+
+  drawQrCard(ctx);
+  drawSignatureRule(ctx, nickname);
+}
+
+/** 扫码卡片：圆角、投影、描边与网格卡片一致；标题条与网格类别条同高同色，二维码四周保留白色静区 */
+function drawQrCard(ctx: CanvasRenderingContext2D) {
+  const { x, y, w, h } = QR_CARD;
+  ctx.save();
+  ctx.shadowColor = 'rgba(29,27,46,.22)';
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 10;
+  ctx.fillStyle = '#fff';
+  roundRect(ctx, x, y, w, h, RADIUS);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  roundRect(ctx, x, y, w, h, RADIUS);
+  ctx.clip();
+  ctx.fillStyle = INK;
+  ctx.fillRect(x, y, w, BAND_H);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(29,27,46,.12)';
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, x + 0.75, y + 0.75, w - 1.5, h - 1.5, RADIUS);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PAPER;
+  ctx.font = `800 22px ${FONT}`;
+  ctx.fillText('扫码制作评选表', x + w / 2, y + 29);
 
   drawSiteQr(ctx);
-  ctx.fillStyle = INK;
-  ctx.font = `600 17px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.fillText('扫码制作我的评选表', SITE_QR_RECT.x + SITE_QR_RECT.size / 2, 70);
 
-  // 分隔线 + 署名
-  ctx.fillStyle = INK;
-  ctx.fillRect(PAD_X, 292, EXPORT_WIDTH - PAD_X * 2, 4);
-  const nick = nickname.trim();
-  ctx.font = `600 24px ${FONT}`;
-  ctx.textAlign = 'right';
-  const label = nick ? `by ${nick}` : '我的年度评选';
-  const labelText = ellipsize(ctx, label, EXPORT_WIDTH - PAD_X * 2 - 220);
-  const labelW = ctx.measureText(labelText).width;
-  // 署名背后衬一块纸色，压在分隔线上形成“标签”
-  ctx.fillStyle = PAPER;
-  ctx.fillRect(EXPORT_WIDTH - PAD_X - labelW - 18, 278, labelW + 18, 32);
-  ctx.fillStyle = INK;
-  ctx.fillText(labelText, EXPORT_WIDTH - PAD_X, 303);
+  // 网址：放在二维码静区之外，扫不了时也能手动输入
+  ctx.fillStyle = MUTED;
+  ctx.font = `600 15px ${LATIN}`;
+  ctx.letterSpacing = '1px';
+  ctx.fillText(new URL(SITE_BALLOT_URL).host, x + w / 2, SITE_QR_RECT.y + SITE_QR_RECT.size + 14);
+  ctx.letterSpacing = '0px';
   ctx.textAlign = 'left';
+}
+
+/** 署名作为分隔线的起点（左对齐在“2026”下方），分隔线止于第 3 列右缘，与第 4 列的扫码卡片分开 */
+function drawSignatureRule(ctx: CanvasRenderingContext2D, nickname: string) {
+  const nick = nickname.trim();
+  const baseline = RULE_Y + 11;
+  const maxRight = RULE_END - 18 - 64; // 署名再长也至少留 64px 墨线
+  let right = PAD_X;
+  ctx.textAlign = 'left';
+  if (nick) {
+    ctx.fillStyle = MUTED;
+    ctx.font = `700 18px ${LATIN}`;
+    ctx.letterSpacing = '3px';
+    ctx.fillText('BY', right, baseline - 1);
+    right += ctx.measureText('BY').width + 10;
+    ctx.letterSpacing = '0px';
+    ctx.fillStyle = INK;
+    ctx.font = `700 24px ${FONT}`;
+    const text = ellipsize(ctx, nick, maxRight - right);
+    ctx.fillText(text, right, baseline);
+    right += ctx.measureText(text).width;
+  } else {
+    ctx.fillStyle = INK;
+    ctx.font = `600 24px ${FONT}`;
+    ctx.fillText('我的年度评选', right, baseline);
+    right += ctx.measureText('我的年度评选').width;
+  }
+  ctx.fillStyle = INK;
+  ctx.fillRect(right + 18, RULE_Y, RULE_END - right - 18, 4);
 }
 
 function drawPlaceholder(ctx: CanvasRenderingContext2D, slot: ResolvedSlot, r: Rect) {
@@ -346,18 +410,13 @@ function drawCell(ctx: CanvasRenderingContext2D, slot: ResolvedSlot, i: number, 
   ctx.fillRect(r.x + 4, r.y + r.h + 84, r.w - 8, 1.5);
 }
 
-function drawFooter(ctx: CanvasRenderingContext2D, slotCount: number) {
+function drawFooter(ctx: CanvasRenderingContext2D) {
   const y = EXPORT_HEIGHT - FOOTER_H;
   ctx.fillStyle = INK;
   ctx.fillRect(0, y, EXPORT_WIDTH, FOOTER_H);
-  const columns = slotCount === LEGACY_SLOT_COUNT ? 3 : GRID_COLUMNS;
-  for (let k = 0; k < slotCount; k++) {
-    ctx.fillStyle = k === 4 ? '#fff' : ACCENT;
-    ctx.fillRect(PAD_X + (k % columns) * 11, y + 14 + Math.floor(k / columns) * 11, 9, 9);
-  }
   ctx.fillStyle = PAPER;
   ctx.font = `700 22px ${FONT}`;
-  ctx.fillText(GRID_TITLE, PAD_X + 50, y + 44);
+  ctx.fillText(GRID_TITLE, PAD_X, y + 44);
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(244,239,230,.6)';
   ctx.font = `500 18px ${LATIN}`;
@@ -397,7 +456,7 @@ function paint(canvas: HTMLCanvasElement, input: ExportInput, images: (HTMLImage
   drawHeader(ctx, input.nickname);
   const legacy = input.slots.length === LEGACY_SLOT_COUNT;
   input.slots.forEach((slot, i) => drawCell(ctx, slot, i, images[i], legacy));
-  drawFooter(ctx, input.slots.length);
+  drawFooter(ctx);
 }
 
 function toBlob(canvas: HTMLCanvasElement): Promise<Blob> {
